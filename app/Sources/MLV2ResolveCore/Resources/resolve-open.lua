@@ -37,6 +37,16 @@ local function emptyStartupProject(project,name)
   end)
   return checked and empty==true
 end
+local function openLinkedFolder()
+  if database()~=DATABASE then error('Linked project is in another Resolve library') end
+  if not pm:GotoRootFolder() then error('Could not open Resolve project root') end
+  for _,folder in ipairs(FOLDERS) do
+    if not pm:OpenFolder(folder) then error('Linked project folder not found') end
+  end
+  local exists=false
+  for _,name in ipairs(pm:GetProjectListInCurrentFolder() or {}) do if name==TARGET then exists=true end end
+  if not exists then error('Linked project not found: ' .. TARGET) end
+end
 local ok,err=pcall(function()
   if database()~=DATABASE then error('Linked project is in another Resolve library') end
   local current=pm:GetCurrentProject()
@@ -47,14 +57,17 @@ local ok,err=pcall(function()
     if not confirm(currentName) then return end
   end
   if current and not startup and not pm:SaveProject() then error('Could not save current project; switch cancelled') end
-  if not pm:GotoRootFolder() then error('Could not open Resolve project root') end
-  for _,folder in ipairs(FOLDERS) do
-    if not pm:OpenFolder(folder) then error('Linked project folder not found') end
+  openLinkedFolder()
+  local loaded=pm:LoadProject(TARGET)
+  -- Resolve may return nil when the named project is already active. It was saved
+  -- above: close and retry in the verified linked folder, rather than accepting a
+  -- same-name project which might actually belong to another folder.
+  if not loaded and current and currentName==TARGET then
+    if not pm:CloseProject(current) then error('Could not close saved current project; reopen cancelled') end
+    openLinkedFolder()
+    loaded=pm:LoadProject(TARGET)
   end
-  local exists=false
-  for _,name in ipairs(pm:GetProjectListInCurrentFolder() or {}) do if name==TARGET then exists=true end end
-  if not exists then error('Linked project not found: ' .. TARGET) end
-  if not pm:LoadProject(TARGET) then error('Could not open linked project: ' .. TARGET) end
+  if not loaded then error('Could not open linked project: ' .. TARGET) end
   print('PROGRESS opened')
   LINK_OPENED=true
   print('OPENED')

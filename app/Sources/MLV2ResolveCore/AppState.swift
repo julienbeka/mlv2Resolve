@@ -67,6 +67,10 @@ public final class AppState: ObservableObject {
     @Published public var timelineFrameRate: Double? {
         didSet { defaults.set(timelineFrameRate, forKey: "resolveTimelineFrameRate"); refreshProjectMenuScript() }
     }
+    /// Conform clips shot at 36/48 fps to the timeline cadence so they play as slow motion.
+    @Published public var slowMotionHighFrameRates: Bool {
+        didSet { defaults.set(slowMotionHighFrameRates, forKey: "resolveSlowMotionHighFrameRates"); refreshProjectMenuScript() }
+    }
     @Published public var includeAllShots: Bool {
         didSet { defaults.set(includeAllShots, forKey: "resolveIncludeAllShots"); refreshProjectMenuScript() }
     }
@@ -145,6 +149,7 @@ public final class AppState: ObservableObject {
         let savedFPS = defaults.double(forKey: "resolveTimelineFrameRate")
         self.timelineFrameRate = Self.timelineFrameRates.contains(savedFPS) ? savedFPS : nil
         self.colorManagement = ResolveColorManagement(rawValue: defaults.string(forKey: "resolveColorManagement") ?? "") ?? .conversionRec709A
+        self.slowMotionHighFrameRates = defaults.object(forKey: "resolveSlowMotionHighFrameRates") == nil || defaults.bool(forKey: "resolveSlowMotionHighFrameRates")
         self.includeAllShots = defaults.object(forKey: "resolveIncludeAllShots") == nil || defaults.bool(forKey: "resolveIncludeAllShots")
         self.projectName = defaults.string(forKey: "resolveProjectName") ?? "My Project"
         self.timelineName = defaults.string(forKey: "resolveTimelineName") ?? "All shots"
@@ -258,6 +263,12 @@ public final class AppState: ObservableObject {
         return !Task.isCancelled
     }
 
+    /// Header cadence of every mounted clip, read off the UI thread to propose the timeline frame rate.
+    public func mountedFrameRates() async -> [Double] {
+        let files = mounted.sorted().compactMap { resolveShoots[$0]?.shoot }.flatMap { $0.clips.compactMap(\.files.first) }
+        return await Task.detached { files.compactMap { MLVHeader.videoFormat(of: $0)?.fps } }.value
+    }
+
     /// Rebuild a fresh mounted-media snapshot off the UI thread, including clips added since mounting.
     public func resolveProjectMedia(progressID: UUID? = nil, sources: Set<String>? = nil) async -> [ResolveProject.ShootMedia] {
         let snapshot = mounted.sorted().compactMap { k -> (String, Shoot, URL, [String: Int])? in
@@ -305,8 +316,15 @@ public final class AppState: ObservableObject {
     /// Launch is supplied by the AppKit shell; all filesystem and Resolve work remains asynchronous.
     public func openResolveProjects(launch: () async throws -> Void,
                                     confirmSwitch: (String, String) async -> Bool,
-                                    createOnly: Bool = false) async -> (text: String, isError: Bool)? {
+                                    createOnly: Bool = false, frameRate: Double? = nil) async -> (text: String, isError: Bool)? {
         guard !openingResolve && !desqueezing else { return nil }
+        // Stop before Resolve: a missing third-party LUT would leave a half-prepared project.
+        guard colorManagement.isLUTInstalled() else {
+            return (ResolveProject.text("The Kubik LUTs are not installed. Download them for free from ", "Les LUT Kubik ne sont pas installées. Téléchargez-les gratuitement sur ")
+                    + ResolveColorManagement.kubikURL.absoluteString
+                    + ResolveProject.text(", install them in DaVinci Resolve, then try again. Or choose another color management in Settings.", ", installez-les dans DaVinci Resolve, puis réessayez. Ou choisissez une autre gestion des couleurs dans les Réglages."), true)
+        }
+        let frameRate = frameRate ?? timelineFrameRate
         projectMenuAction = .create
         projectMenuTask?.cancel()
         openingResolve = true
@@ -321,7 +339,7 @@ public final class AppState: ObservableObject {
         let preparation = prepareProjectPresets?(presets) ?? prepareResolvePresets?(factors)
         projectMenuTask?.cancel()
         do {
-            if let dir = resolveScriptsDir { try ResolveProject.installMenuScript(shoots: media, in: dir, timelineSize: timelineSize, createOnly: createOnly, receiptsURL: projectReceiptsURL, includeAllShots: includeAllShots, timelineName: resolvedTimelineName, frameRate: timelineFrameRate, colorManagement: colorManagement) }
+            if let dir = resolveScriptsDir { try ResolveProject.installMenuScript(shoots: media, in: dir, timelineSize: timelineSize, createOnly: createOnly, receiptsURL: projectReceiptsURL, includeAllShots: includeAllShots, timelineName: resolvedTimelineName, frameRate: frameRate, colorManagement: colorManagement, slowMotion: slowMotionHighFrameRates) }
             try await launch()
         } catch { return (error.localizedDescription, true) }
         guard !media.isEmpty, media.contains(where: { !$0.media.isEmpty }) else {
@@ -341,7 +359,7 @@ public final class AppState: ObservableObject {
         }
         let outcome = await ResolveProject.execute(shoots: media, runner: projectRunner, confirmSwitch: confirmSwitch,
                                                    connectionAttempts: projectProbeRunner == nil ? 30 : 1,
-                                                   timelineSize: timelineSize, createOnly: createOnly, onReceipt: { self.projects.ingest($0) }, includeAllShots: includeAllShots, timelineName: resolvedTimelineName, frameRate: timelineFrameRate, colorManagement: colorManagement)
+                                                   timelineSize: timelineSize, createOnly: createOnly, onReceipt: { self.projects.ingest($0) }, includeAllShots: includeAllShots, timelineName: resolvedTimelineName, frameRate: frameRate, colorManagement: colorManagement, slowMotion: slowMotionHighFrameRates)
         var result = ResolveProject.message(outcome)
         if case .report = outcome {
             if !defaults.bool(forKey: "resolveProjectGuideShown") {
@@ -370,7 +388,7 @@ public final class AppState: ObservableObject {
         do {
             if let dir = resolveScriptsDir {
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                try ResolveProject.openScript(link: link, menu: true, shoots: media).write(to: dir.appendingPathComponent(ResolveProject.menuScriptName), atomically: true, encoding: .utf8)
+                try ResolveProject.openScript(link: link, menu: true, shoots: media, slowMotion: slowMotionHighFrameRates).write(to: dir.appendingPathComponent(ResolveProject.menuScriptName), atomically: true, encoding: .utf8)
             }
             try await launch()
         } catch { return (error.localizedDescription, true) }
@@ -384,7 +402,7 @@ public final class AppState: ObservableObject {
         guard let projectRunner = runner else { return (ResolveProject.guide, false) }
         if let probe = projectProbeRunner, !(await ResolveProject.waitForConnection(runner: probe)) { return ResolveProject.message(.unavailable) }
         var result = await ResolveProject.open(link: link, runner: projectRunner, confirmSwitch: confirmSwitch,
-                                              shoots: media, confirmAddClips: confirmAddClips)
+                                              shoots: media, confirmAddClips: confirmAddClips, slowMotion: slowMotionHighFrameRates)
         if preparation == .manual { result.text += "\n\n" + ResolvePresets.manualMessage() }
         return result
     }
@@ -420,7 +438,7 @@ public final class AppState: ObservableObject {
                 guard !Task.isCancelled, case .open(let selected) = self.projectMenuAction, selected == link else { return }
                 do {
                     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    try ResolveProject.openScript(link: link, menu: true, shoots: media).write(to: dir.appendingPathComponent(ResolveProject.menuScriptName), atomically: true, encoding: .utf8)
+                    try ResolveProject.openScript(link: link, menu: true, shoots: media, slowMotion: self.slowMotionHighFrameRates).write(to: dir.appendingPathComponent(ResolveProject.menuScriptName), atomically: true, encoding: .utf8)
                 } catch { self.alert = error.localizedDescription }
             }
             return
@@ -434,7 +452,7 @@ public final class AppState: ObservableObject {
             let discovered = await self.resolveProjectMedia()
             let media = ResolveProject.combined(discovered, name: self.resolvedProjectName)
             guard !Task.isCancelled, case .create = self.projectMenuAction else { return }
-            do { try ResolveProject.installMenuScript(shoots: media, in: dir, timelineSize: self.timelineSize, createOnly: true, receiptsURL: self.projectReceiptsURL, includeAllShots: self.includeAllShots, timelineName: self.resolvedTimelineName, frameRate: self.timelineFrameRate, colorManagement: self.colorManagement) }
+            do { try ResolveProject.installMenuScript(shoots: media, in: dir, timelineSize: self.timelineSize, createOnly: true, receiptsURL: self.projectReceiptsURL, includeAllShots: self.includeAllShots, timelineName: self.resolvedTimelineName, frameRate: self.timelineFrameRate, colorManagement: self.colorManagement, slowMotion: self.slowMotionHighFrameRates) }
             catch { self.alert = error.localizedDescription }
         }
     }

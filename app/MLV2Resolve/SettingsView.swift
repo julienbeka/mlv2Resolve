@@ -146,6 +146,9 @@ struct ResolveSettingsSection: View {
             }
             Text("Automatic uses the most common frame rate among the mounted shots. A chosen frame rate applies to new timelines only.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle("Play high frame rate clips in slow motion", isOn: $state.slowMotionHighFrameRates)
+            Text("Clips at least 1.4× the timeline frame rate, such as 36 or 48 fps on a 24 or 25 fps timeline, are conformed so every frame plays in slow motion.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Add all shots to timeline", isOn: $state.includeAllShots)
             TextField("Timeline Name", text: $state.timelineName, prompt: Text(verbatim: "All shots"))
             Text("Enabled: add all imported shots to the new timeline. Disabled: prepare an empty timeline with the color nodes. A blank name uses All shots.")
@@ -153,15 +156,25 @@ struct ResolveSettingsSection: View {
             Picker("Color Management", selection: $state.colorManagement) {
                 Text("Rec709-A Conversion").tag(ResolveColorManagement.conversionRec709A)
                 Text(verbatim: "Kodak 2383").tag(ResolveColorManagement.kodak2383)
+                Text(verbatim: "Kubik KINO (Kodak 2383)").tag(ResolveColorManagement.kubikKino)
             }
             Text("New projects use DaVinci WG/Intermediate for the timeline and Rec.709-A for output. CinemaDNG decoding stays P3 D60 / Linear.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if state.colorManagement == .conversionRec709A {
                 Text("One active timeline CST: P3-D60 / Linear → DaVinci Wide Gamut / Rec.709-A.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
+            } else if state.colorManagement == .kodak2383 {
                 Text("Two active timeline nodes: CST P3-D60 / Linear → Rec.709 / Cineon Film Log, then Resolve’s Rec709 Kodak 2383 D60 LUT.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output has the Kubik LUT; the Kodak model’s Cineon CST is kept but disabled.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Link("Download Kubik LUTs and read how the KINO look works", destination: ResolveColorManagement.kubikURL)
+                    .font(.caption)
+                if !ResolveColorManagement.kubikKino.isLUTInstalled() {
+                    Label("Kubik LUTs not found in Resolve’s LUT folder. Install them before creating a project.", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
             }
             ForEach(projects.links) { link in
                 HStack {

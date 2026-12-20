@@ -54,6 +54,125 @@ final class ResolveProjectTests: XCTestCase {
         XCTAssertFalse(output.contains("ERROR"), output)
     }
 
+    func testLinkedOpenReloadsSavedActiveProjectWhenResolveReturnsNil() async throws {
+        try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil, "Resolve Lua interpreter unavailable")
+        let link = ResolveProjectStore.Link(source: "/shoot", name: "20261025", database: "Disk||Local", folder: ["Work"])
+        let setup = """
+        existing=true; currentName='20261025'
+        local pm=resolve:GetProjectManager()
+        local project=pm:GetCurrentProject()
+        local saved,closed,loads=false,false,0
+        local linkedFolder=false
+        pm.GetCurrentDatabase=function() return {DbType='Disk',DbName='Local'} end
+        pm.GotoRootFolder=function() linkedFolder=false; return true end
+        pm.OpenFolder=function(self,name) assert(name=='Work'); linkedFolder=true; return true end
+        pm.SaveProject=function() saved=true; return true end
+        pm.LoadProject=function(self,name)
+          loads=loads+1
+          assert(linkedFolder, 'must restore linked folder after closing the active project')
+          if currentName==name then return nil end
+          assert(saved and closed); currentName=name; return project
+        end
+        pm.CloseProject=function(self,p)
+          assert(saved and p==project, 'must save before closing the active project')
+          closed=true; currentName=nil; linkedFolder=false; return true
+        end
+        """
+        let output = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + setup + "\n" +
+            RP.openScript(link: link, approvedCurrent: link.name) +
+            "\nassert(LINK_OPENED and saved and closed and loads==2); print('ACTIVE_PROJECT_OPENED')")
+        XCTAssertTrue(output.contains("ACTIVE_PROJECT_OPENED"), output)
+        XCTAssertFalse(output.contains("ERROR"), output)
+    }
+
+    func testLinkedOpenRetryStopsOnSaveOrCloseFailure() async throws {
+        try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil, "Resolve Lua interpreter unavailable")
+        let link = ResolveProjectStore.Link(source: "/shoot", name: "20261025", database: "Disk||Local", folder: [])
+        for failure in ["save", "close", "otherProject"] {
+            let setup = """
+            existing=true; currentName='20261025'
+            local failure='\(failure)'
+            if failure=='otherProject' then currentName='Other' end
+            local pm=resolve:GetProjectManager()
+            local originalName=currentName
+            local loads,closes=0,0
+            pm.GetCurrentDatabase=function() return {DbType='Disk',DbName='Local'} end
+            pm.GotoRootFolder=function() return true end
+            pm.SaveProject=function() return failure~='save' end
+            pm.LoadProject=function() loads=loads+1; return nil end
+            pm.CloseProject=function() closes=closes+1; return false end
+            """
+            let output = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + setup + "\n" +
+                RP.openScript(link: link, approvedCurrent: failure == "otherProject" ? "Other" : link.name) + """
+
+                assert(not LINK_OPENED and currentName==originalName)
+                if failure=='save' then assert(loads==0 and closes==0)
+                elseif failure=='close' then assert(loads==1 and closes==1)
+                else assert(loads==1 and closes==0) end
+                print('CURRENT_WORK_PRESERVED')
+                """)
+            XCTAssertTrue(output.contains("CURRENT_WORK_PRESERVED"), output)
+            XCTAssertTrue(output.contains("ERROR"), output)
+        }
+    }
+
+    func testFrameRateChoiceSuggestsMajorityAndOffersSlowMotionTargets() {
+        let choice = RP.frameRateChoice(detected: [48, 48.0004, 25, 47.9996, 36])
+        XCTAssertEqual(choice.suggested, 48)
+        XCTAssertEqual(choice.options, [23.976, 24, 25, 36, 48])
+        XCTAssertEqual(choice.highSpeedRates, [36, 48])
+        let regular = RP.frameRateChoice(detected: [25, 24, 24])
+        XCTAssertEqual(regular.suggested, 24)
+        XCTAssertEqual(regular.options, [23.976, 24, 25])
+        XCTAssertTrue(regular.highSpeedRates.isEmpty)
+        XCTAssertEqual(RP.frameRateChoice(detected: []).suggested, 25)
+    }
+
+    func testHighSpeedThresholdLeavesNearCadencesAtRealTime() {
+        XCTAssertTrue(RP.isHighSpeed(36, timeline: 25))
+        XCTAssertTrue(RP.isHighSpeed(48, timeline: 23.976))
+        XCTAssertFalse(RP.isHighSpeed(30, timeline: 24))
+        XCTAssertFalse(RP.isHighSpeed(25, timeline: 24))
+    }
+
+    func testScriptUsesChosenRateAndReportsSlowMotionInsteadOfCadenceWarning() {
+        let shoot = RP.ShootMedia(name: "s", media: [clip("a", fps: 48), clip("b", fps: 48), clip("c", fps: 25), clip("d", fps: 30)])
+        let slow = RP.script(shoots: [shoot], frameRate: 25)
+        XCTAssertTrue(slow.contains("fps=25.0,clips="), slow)
+        XCTAssertTrue(slow.contains("local SLOW_MOTION = true"))
+        XCTAssertTrue(slow.contains("fps=48.0,width="))
+        XCTAssertFalse(slow.contains("source 48"))
+        XCTAssertTrue(slow.contains("source 30"))
+        let real = RP.script(shoots: [shoot], frameRate: 25, slowMotion: false)
+        XCTAssertTrue(real.contains("local SLOW_MOTION = false"))
+        XCTAssertTrue(real.contains("source 48"))
+    }
+
+    func testHighSpeedClipsAreConformedToTimelineRateBeforeUse() async throws {
+        try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil, "Resolve Lua interpreter unavailable")
+        let setup = """
+        existing=true; currentName='20261025'
+        local project=resolve:GetProjectManager():GetCurrentProject()
+        project.GetSetting=function(self,k) if k=='timelineFrameRate' then return '25' end end
+        local pool=project:GetMediaPool(); local importMedia=pool.ImportMedia
+        conformed={}
+        pool.ImportMedia=function(self,list)
+          local imported=importMedia(self,list); local x=imported[1]
+          local fps=x:GetClipProperty('File Path'):match('/a/') and '48' or '25'
+          local path=x:GetClipProperty('File Path')
+          x.GetClipProperty=function(_,k) if k=='FPS' then return fps elseif k=='File Path' then return path end return '' end
+          x.SetClipProperty=function(_,k,v) if k=='FPS' then fps=v; conformed[#conformed+1]=path end; return true end
+          return imported
+        end
+        """
+        let script = RP.script(shoots: [.init(name: "20261025", media: [clip("a", factor: 1, fps: 48), clip("b", factor: 1)])],
+                               linkedUpdate: true, approvedNewClips: true)
+        let output = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + setup + "\n" + script +
+            "\nassert(#conformed==1 and conformed[1]:match('/a/')); print('CONFORMED')")
+        XCTAssertTrue(output.contains("CONFORMED"), output)
+        XCTAssertTrue(output.contains("a: slow motion 48 → 25 fps (52%)"), output)
+    }
+
     func testLinkedOpenScriptLoadsExactProjectBeforeImporting() async throws {
         try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil, "Resolve Lua interpreter unavailable")
         let link = ResolveProjectStore.Link(source: "/shoot", name: "20261025", database: "Disk||Local", folder: ["Work"])
@@ -92,6 +211,36 @@ final class ResolveProjectTests: XCTestCase {
         XCTAssertFalse(output.contains("ERROR"), output)
     }
 
+    func testLinkedAppendVerifiesPluginRatherThanTrustingCopyReturnValue() async throws {
+        try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil, "Resolve Lua interpreter unavailable")
+        for mode in ["copyRefused", "copyDidNothing", "appliedWithoutReturn"] {
+            let create = RP.script(shoots: [.init(name: "20261025", media: [clip("a")])])
+            let setup = """
+            existing=true
+            local p=resolve:GetProjectManager():GetCurrentProject()
+            local timeline=p:GetTimelineByIndex(1)
+            timeline.GetName=function() return 'All shots' end
+            p.GetTimelineCount=function() return 1 end
+            p.GetTimelineByIndex=function() return timeline end
+            local source=timeline:GetItemListInTrack('video',1)[1]
+            source.CopyGrades=function(self,items)
+              if '\(mode)'=='copyRefused' then return false end
+              if '\(mode)'=='copyDidNothing' then return true end
+              for _,item in ipairs(items) do item.gyro=true end
+            end
+            """
+            let add = RP.script(shoots: [.init(name: "20261025", media: [clip("a"),clip("b")])],
+                                linkedUpdate: true, approvedNewClips: true, appendToAllShots: true)
+            let output = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + create + "\n" + setup + "\n" + add)
+            if mode == "appliedWithoutReturn" {
+                XCTAssertTrue(output.contains("imported=1 already=1 failed=0"), output)
+            } else {
+                XCTAssertTrue(output.contains("imported=1 already=1 failed=1"), output)
+                XCTAssertTrue(output.contains("Gyroflow(NiYien) node could not be applied"), output)
+            }
+        }
+    }
+
     func testLinkedTimelineOptionFailsBeforeImportWhenTargetIsMissing() async throws {
         try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil, "Resolve Lua interpreter unavailable")
         let setup = """
@@ -106,7 +255,7 @@ final class ResolveProjectTests: XCTestCase {
         XCTAssertTrue(output.contains("NO_IMPORT"), output)
     }
 
-    func testLinkedImportAssignsAllGroupEvenWithEmptyTimeline() async throws {
+    func testLinkedAppendStopsBeforeImportWhenGyroflowModelIsMissing() async throws {
         try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil, "Resolve Lua interpreter unavailable")
         for groupExists in [true, false] {
             let setup = """
@@ -120,7 +269,7 @@ final class ResolveProjectTests: XCTestCase {
             p.AddColorGroup=function(self,name) assert(name=='All'); return colorGroupFixture end
             function verifyAllGroup()
               local clips=target:GetItemListInTrack('video',1)
-              assert(#clips==1 and clips[1]:GetColorGroup()==colorGroupFixture)
+              assert(#clips==0 and imports==0, 'no unprocessed clips may be appended')
               print('ALL_GROUP_VERIFIED')
             end
             """
@@ -128,8 +277,8 @@ final class ResolveProjectTests: XCTestCase {
                                    linkedUpdate: true, approvedNewClips: true, appendToAllShots: true)
             let output = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + setup + "\n" + script + "\nverifyAllGroup()")
             XCTAssertTrue(output.contains("ALL_GROUP_VERIFIED"), output)
-            XCTAssertTrue(output.contains("imported=1 already=0 failed=0"), output)
-            XCTAssertFalse(output.contains("ERROR"), output)
+            XCTAssertTrue(output.contains("All shots has no Gyroflow(NiYien) model"), output)
+            XCTAssertTrue(output.contains("ERROR"), output)
         }
     }
 
@@ -646,5 +795,21 @@ extension ResolveProjectTests {
                 XCTAssertTrue(out.contains("Required Resolve LUT unavailable: Film Looks/Rec709 Kodak 2383 D60.cube"),out)
             }
         }
+    }
+
+    func testKubikCreationDisablesCineonCSTAndBindsKinoLUT() async throws {
+        try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil)
+        let setup = """
+        local p=resolve:GetProjectManager():CreateProject('20261025')
+        currentName=nil
+        nodeState={}
+        colorGroupFixture.GetPostClipNodeGraph=function() return {GetNumNodes=function() return 2 end,
+          SetNodeEnabled=function(self,n,on) nodeState[n]=on; return true end,
+          SetLUT=function(self,n,path) assert(n==2 and path=='Kubik/KUBIK KINO_DaVinci Intermediate - DWG_to_Rec709_33x.cube'); selectedLUT=path; return true end,
+          GetLUT=function() return selectedLUT end} end
+        """
+        let out = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + setup + "\n" + RP.script(shoots:[.init(name:"20261025",media:[clip("a")])], includeAllShots:false, colorManagement:.kubikKino) + "\nassert(nodeState[1]==false and nodeState[2]==true and selectedLUT); print('KUBIK_NODES_VERIFIED')")
+        XCTAssertFalse(out.contains("ERROR"),out)
+        XCTAssertTrue(out.contains("KUBIK_NODES_VERIFIED"), out)
     }
 }

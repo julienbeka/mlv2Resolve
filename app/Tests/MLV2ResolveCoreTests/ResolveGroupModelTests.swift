@@ -99,9 +99,11 @@ final class ResolveGroupModelTests: XCTestCase {
                 } else {
                     XCTAssertEqual(p["inputColorSpace"], "DWG_COLORSPACE"); XCTAssertEqual(p["inputGamma"], "DAV_INTER_OETF_GAMMA")
                     XCTAssertEqual(p["outputColorSpace"], "REC709_COLORSPACE")
-                    XCTAssertEqual(p["outputGamma"], mode == .kodak2383 ? "CINEON_GAMMA" : "REC709_APPLE_GAMMA")
-                    XCTAssertEqual(p["tmType"], mode == .kodak2383 ? "TM_NONE" : "TM_DRT_V2")
-                    if mode == .kodak2383 {
+                    // Kubik reuses the Kodak model; its Cineon CST is disabled by the script.
+                    let filmModel = mode != .conversionRec709A
+                    XCTAssertEqual(p["outputGamma"], filmModel ? "CINEON_GAMMA" : "REC709_APPLE_GAMMA")
+                    XCTAssertEqual(p["tmType"], filmModel ? "TM_NONE" : "TM_DRT_V2")
+                    if filmModel {
                         XCTAssertEqual(nodes.count, 2)
                         XCTAssertEqual(p["doFwdOOTF"], "0")
                         XCTAssertEqual(p["doInvOOTF"], "0")

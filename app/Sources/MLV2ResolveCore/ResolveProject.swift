@@ -82,6 +82,33 @@ public enum ResolveProject {
     public static var gyroTemplateURL: URL { Bundle.module.url(forResource: "resolve-clip-gyro", withExtension: "drt")! }
     public static var timelineTemplateURL: URL { ResolveColorManagement.conversionRec709A.timelineTemplateURL }
 
+    /// Timeline cadence proposed at creation. `suggested` is the most frequent detected cadence.
+    public struct FrameRateChoice: Equatable, Sendable {
+        public let options: [Double]
+        public let suggested: Double
+        public let highSpeedRates: [Double]
+    }
+
+    /// Delivery cadences offered whenever high-speed clips can be conformed to slow motion.
+    public static let slowMotionTargetRates: [Double] = [23.976, 24, 25]
+
+    /// A clip at least 1.4× the timeline cadence (36 or 48 fps on a 24/25 fps timeline) is high speed.
+    /// Near cadences such as 25 → 24 or 30 → 24 are left at real-time speed.
+    public static func isHighSpeed(_ clipFPS: Double, timeline timelineFPS: Double) -> Bool {
+        clipFPS.isFinite && timelineFPS.isFinite && timelineFPS > 0 && clipFPS / timelineFPS >= 1.4
+    }
+
+    /// Ties keep the first cadence in clip order, as `format` does.
+    public static func frameRateChoice(detected: [Double]) -> FrameRateChoice {
+        let rates = detected.filter { $0.isFinite && $0 > 0 }.map { ($0 * 1000).rounded() / 1000 }
+        let counts = Dictionary(grouping: rates, by: { $0 }).mapValues(\.count)
+        let maxCount = counts.values.max() ?? 0
+        let suggested = rates.first { counts[$0] == maxCount } ?? 25
+        let highSpeed = Set(rates.filter { rate in slowMotionTargetRates.contains { isHighSpeed(rate, timeline: $0) } }).sorted()
+        let options = Set(slowMotionTargetRates + rates).sorted()
+        return FrameRateChoice(options: options, suggested: suggested, highSpeedRates: highSpeed)
+    }
+
     /// The most frequent desqueezed resolution wins; tied counts use the largest resolution.
     /// Cadence is rounded to 0.001 fps to absorb header noise.
     public static func format(_ media: [Media], timelineSize: ResolveTimelineSize = .automatic, frameRate: Double? = nil) -> Format? {
@@ -170,7 +197,7 @@ public enum ResolveProject {
         return ShootMedia(name: shoot.name, media: media, warnings: warnings, source: shoot.folder.standardizedFileURL.path)
     }
 
-    public static func script(shoots: [ShootMedia], approvedCurrent: String? = nil, menu: Bool = false, timelineSize: ResolveTimelineSize = .automatic, createOnly: Bool = false, receiptsURL: URL? = nil, includeAllShots: Bool = true, timelineName: String = "All shots", frameRate: Double? = nil, colorManagement: ResolveColorManagement = .conversionRec709A, linkedUpdate: Bool = false, approvedNewClips: Bool = false, appendToAllShots: Bool = false) -> String {
+    public static func script(shoots: [ShootMedia], approvedCurrent: String? = nil, menu: Bool = false, timelineSize: ResolveTimelineSize = .automatic, createOnly: Bool = false, receiptsURL: URL? = nil, includeAllShots: Bool = true, timelineName: String = "All shots", frameRate: Double? = nil, colorManagement: ResolveColorManagement = .conversionRec709A, linkedUpdate: Bool = false, approvedNewClips: Bool = false, appendToAllShots: Bool = false, slowMotion: Bool = true) -> String {
         let quote = ResolveDesqueeze.luaString
         var lua = "local SHOOTS = {\n"
         for shoot in shoots {
@@ -180,9 +207,10 @@ public enum ResolveProject {
             catch { return "print(" + quote("ERROR " + error.localizedDescription) + ")\n" }
             lua += "{name=\(quote(shoot.name)),source=\(quote(shoot.source)),sources={\(shoot.sources.map(quote).joined(separator: ","))},template=\(quote(template.path)),width=\(f.width),height=\(f.height),fps=\(f.fps),clips={\n"
             for c in shoot.media {
-                lua += "{name=\(quote(c.name)),dir=\(quote(c.directory)),nfd=\(quote(c.directory.decomposedStringWithCanonicalMapping)),path=\(quote(c.pattern)),first=\(c.first),last=\(c.last),wav=\(c.wav.map(quote) ?? "nil"),factor=\(c.factor),width=\(c.width),height=\(c.height),zoom=\(uhdZoom(c))},\n"
+                lua += "{name=\(quote(c.name)),dir=\(quote(c.directory)),nfd=\(quote(c.directory.decomposedStringWithCanonicalMapping)),path=\(quote(c.pattern)),first=\(c.first),last=\(c.last),wav=\(c.wav.map(quote) ?? "nil"),factor=\(c.factor),fps=\(c.fps),width=\(c.width),height=\(c.height),zoom=\(uhdZoom(c))},\n"
             }
-            let cadenceWarnings = shoot.media.filter { abs($0.fps - f.fps) > 0.001 }.map { clip in
+            // Slow-motion clips are conformed and reported by the Lua script instead.
+            let cadenceWarnings = shoot.media.filter { abs($0.fps - f.fps) > 0.001 && !(slowMotion && isHighSpeed($0.fps, timeline: f.fps)) }.map { clip in
                 let source = String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), clip.fps)
                 let target = String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), f.fps)
                 return clip.name + text(": source ", " : source ") + source + " fps" + text("; project ", " ; projet ") + target + " fps. " + text("The clip frame rate differs from the project.", "La cadence du plan diffère de celle du projet.")
@@ -192,13 +220,14 @@ public enum ResolveProject {
         lua += "}\nlocal APPROVED = \(approvedCurrent.map(quote) ?? "nil")\nlocal MENU = \(menu)\n"
         lua += "local TEXT = {timeline=\(quote(text("Also add the new clips to the All shots timeline?", "Ajouter aussi les nouveaux plans à la timeline All shots ?"))),mediaOnly=\(quote(text("Media Pool only", "Media Pool uniquement"))),allShots=\(quote(text("Add to All shots", "Ajouter à All shots"))),add=\(quote(text("Add clips", "Ajouter les plans"))),newClips=\(quote(text("%d new clips detected. Add them to this project and apply the same processing, including desqueeze?", "%d nouveaux plans détectés. Les ajouter à ce projet et appliquer les mêmes traitements, dont le desqueeze ?"))),switch=\(quote(text("Switch Resolve project?", "Changer de projet Resolve ?"))),cancel=\(quote(text("Cancel", "Annuler"))),open=\(quote(text("Open", "Ouvrir"))),guide=\(quote(guide)),done=\(quote(text("Project preparation finished. See the console for details.", "Préparation terminée. Consultez la console pour le détail.")))}\n"
         lua += "local TIMELINE_TEMPLATE = \(quote(colorManagement.timelineTemplateURL.path))\nlocal COLOR_TEMPLATE = \(quote(colorManagement.colorTemplateURL.path))\nlocal INCLUDE_ALL_SHOTS = \(includeAllShots)\nlocal TIMELINE_NAME = \(quote(timelineName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "All shots" : timelineName.trimmingCharacters(in: .whitespacesAndNewlines)))\nlocal CREATE_ONLY = \(createOnly)\nlocal RECEIPTS = \(receiptsURL.map { quote($0.path) } ?? "nil")\n"
-        lua += "local LINKED_UPDATE = \(linkedUpdate)\nlocal ADD_APPROVED = \(approvedNewClips)\nlocal APPEND_TO_ALL_SHOTS = \(appendToAllShots)\n"
+        lua += "local LINKED_UPDATE = \(linkedUpdate)\nlocal ADD_APPROVED = \(approvedNewClips)\nlocal APPEND_TO_ALL_SHOTS = \(appendToAllShots)\nlocal SLOW_MOTION = \(slowMotion)\n"
         lua += "local COLOR_POST_NODE_COUNT = \(colorManagement.nodeCount)\nlocal COLOR_LUT = \(colorManagement.lutPath.map(quote) ?? "nil")\n"
+        lua += "local COLOR_LUT_NODE = \(colorManagement.lutNode)\nlocal COLOR_DISABLED_NODES = {\(colorManagement.disabledPostNodes.map(String.init).joined(separator: ","))}\n"
         let url = Bundle.module.url(forResource: "resolve-project", withExtension: "lua")!
         return lua + (try! String(contentsOf: url, encoding: .utf8))
     }
 
-    public static func openScript(link: ResolveProjectStore.Link, approvedCurrent: String? = nil, menu: Bool = false, shoots: [ShootMedia] = [], approvedNewClips: Bool = false, appendToAllShots: Bool = false) -> String {
+    public static func openScript(link: ResolveProjectStore.Link, approvedCurrent: String? = nil, menu: Bool = false, shoots: [ShootMedia] = [], approvedNewClips: Bool = false, appendToAllShots: Bool = false, slowMotion: Bool = true) -> String {
         let q = ResolveDesqueeze.luaString
         let prefix = """
         local TARGET = \(q(link.name))
@@ -211,7 +240,7 @@ public enum ResolveProject {
         let url = Bundle.module.url(forResource: "resolve-open", withExtension: "lua")!
         let opening = "local LINK_OPENED = false\ndo\n" + prefix + "\n" + (try! String(contentsOf: url, encoding: .utf8)) + "\nend\n"
         guard !shoots.isEmpty else { return opening }
-        return opening + "if not LINK_OPENED then return end\n" + script(shoots: combined(shoots, name: link.name), menu: menu, linkedUpdate: true, approvedNewClips: approvedNewClips, appendToAllShots: appendToAllShots)
+        return opening + "if not LINK_OPENED then return end\n" + script(shoots: combined(shoots, name: link.name), menu: menu, linkedUpdate: true, approvedNewClips: approvedNewClips, appendToAllShots: appendToAllShots, slowMotion: slowMotion)
     }
 
     public enum NewClipsChoice: Sendable { case skip, mediaOnly, allShots }
@@ -219,13 +248,13 @@ public enum ResolveProject {
     @MainActor
     public static func open(link: ResolveProjectStore.Link, runner: ResolveDesqueeze.Runner,
                             confirmSwitch: (String, String) async -> Bool, shoots: [ShootMedia] = [],
-                            confirmAddClips: (Int, String) async -> NewClipsChoice = { _,_ in .skip }) async -> (text: String, isError: Bool) {
+                            confirmAddClips: (Int, String) async -> NewClipsChoice = { _,_ in .skip }, slowMotion: Bool = true) async -> (text: String, isError: Bool) {
         var approved: String?
         var approvedNewClips = false
         var appendToAllShots = false
         for _ in 0..<4 {
             do {
-                let output = try await runner(openScript(link: link, approvedCurrent: approved, shoots: shoots, approvedNewClips: approvedNewClips, appendToAllShots: appendToAllShots))
+                let output = try await runner(openScript(link: link, approvedCurrent: approved, shoots: shoots, approvedNewClips: approvedNewClips, appendToAllShots: appendToAllShots, slowMotion: slowMotion))
                 let lines = output.split(whereSeparator: \.isNewline)
                 if lines.contains(where: { $0.hasPrefix("ERROR ") || $0.hasPrefix("PROJECT ") }) { return message(parse(output)) }
                 if let pending = lines.first(where: { $0.hasPrefix("NEW_CLIPS ") }), let count = Int(pending.dropFirst(10)) {
@@ -307,7 +336,7 @@ public enum ResolveProject {
                                confirmSwitch: (String, String) async -> Bool,
                                connectionAttempts: Int = 30, retryDelay: Duration = .seconds(2),
                                timelineSize: ResolveTimelineSize = .automatic, createOnly: Bool = false,
-                               onReceipt: (String) -> Void = { _ in }, includeAllShots: Bool = true, timelineName: String = "All shots", frameRate: Double? = nil, colorManagement: ResolveColorManagement = .conversionRec709A) async -> Outcome {
+                               onReceipt: (String) -> Void = { _ in }, includeAllShots: Bool = true, timelineName: String = "All shots", frameRate: Double? = nil, colorManagement: ResolveColorManagement = .conversionRec709A, slowMotion: Bool = true) async -> Outcome {
         var imported = 0, already = 0, failed = 0, missing = 0
         var studio = true, warnings: [String] = []
         for shoot in shoots {
@@ -323,7 +352,7 @@ public enum ResolveProject {
                 if Task.isCancelled { return .cancelled }
                 let outcome: Outcome
                 do {
-                    let output = try await runner(script(shoots: [shoot], approvedCurrent: approved, timelineSize: timelineSize, createOnly: createOnly, includeAllShots: includeAllShots, timelineName: timelineName, frameRate: frameRate, colorManagement: colorManagement))
+                    let output = try await runner(script(shoots: [shoot], approvedCurrent: approved, timelineSize: timelineSize, createOnly: createOnly, includeAllShots: includeAllShots, timelineName: timelineName, frameRate: frameRate, colorManagement: colorManagement, slowMotion: slowMotion))
                     onReceipt(output)
                     outcome = parse(output)
                 }
@@ -364,9 +393,9 @@ public enum ResolveProject {
         }
     }
 
-    public static func installMenuScript(shoots: [ShootMedia], in directory: URL, timelineSize: ResolveTimelineSize = .automatic, createOnly: Bool = false, receiptsURL: URL? = nil, includeAllShots: Bool = true, timelineName: String = "All shots", frameRate: Double? = nil, colorManagement: ResolveColorManagement = .conversionRec709A) throws {
+    public static func installMenuScript(shoots: [ShootMedia], in directory: URL, timelineSize: ResolveTimelineSize = .automatic, createOnly: Bool = false, receiptsURL: URL? = nil, includeAllShots: Bool = true, timelineName: String = "All shots", frameRate: Double? = nil, colorManagement: ResolveColorManagement = .conversionRec709A, slowMotion: Bool = true) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try script(shoots: shoots, menu: true, timelineSize: timelineSize, createOnly: createOnly, receiptsURL: receiptsURL, includeAllShots: includeAllShots, timelineName: timelineName, frameRate: frameRate, colorManagement: colorManagement).write(to: directory.appendingPathComponent(menuScriptName), atomically: true, encoding: .utf8)
+        try script(shoots: shoots, menu: true, timelineSize: timelineSize, createOnly: createOnly, receiptsURL: receiptsURL, includeAllShots: includeAllShots, timelineName: timelineName, frameRate: frameRate, colorManagement: colorManagement, slowMotion: slowMotion).write(to: directory.appendingPathComponent(menuScriptName), atomically: true, encoding: .utf8)
     }
 
     static func text(_ en: String, _ fr: String) -> String {

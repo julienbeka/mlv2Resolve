@@ -2,6 +2,18 @@
 
 ### Changes in @VERSION@
 
+- **Kubik KINO color management:** new Settings option next to Kodak 2383. The group output uses KOLOR’s free Kubik KINO LUT (inspired by Kodak 2383 print film), which reads DaVinci Wide Gamut / Intermediate directly and compresses saturated highlights instead of clipping them. The Kodak model is reused with its Cineon CST disabled. Settings links to the download page (https://kolor.company/kubik-luts-for-final-cut-pro-and-davinci-resolve/) and warns when the LUTs are missing; project creation stops before Resolve if they are not installed.
+
+- **Timeline frame rate and slow motion:** the Create Project dialog now offers the timeline frame rate, preselecting the most frequent cadence among the mounted clips (with its clip count) and always offering 23.976, 24 and 25 fps. When 36 or 48 fps clips are detected, an option (on by default, also in Settings) conforms clips at least 1.4× the timeline rate to that rate in Resolve before audio sync and timeline use, so every frame plays as slow motion. Each conformed clip is reported; a refusal keeps the clip at its source rate and is reported too. Near cadences (25 → 24, 30 → 24) stay at real-time speed.
+
+- **Gyroflow on appended clips:** require an available Gyroflow(NiYien) model before importing into All shots. If no model exists, stop before importing any clips. A failed plugin copy or verification is reported as a clip failure rather than a successful import warning.
+
+- **Already-open linked projects:** handle Resolve returning no project when loading an already-active project. After saving successfully, close and retry once in the verified linked folder; failed saves or closes stop the operation. Existing library and folder checks are preserved.
+
+- **Resolve connection:** if default/loopback discovery fails, retry the addresses currently assigned to this Mac. Fixes instances reachable through the Mac's interface address without changing scripting preferences or hard-coding an IP address. Applies to project opening, creation and desqueeze.
+
+- **Project actions:** Open Project is now first and fills the same width as the other buttons. The title field appears in a creation dialog after choosing Create Project, including from the menu bar; cancellation leaves the saved title unchanged and blank titles cannot be submitted.
+
 - **Virtual WAV headers:** correct RIFF and PCM chunk lengths, which previously announced eight bytes beyond the virtual file boundaries and produced Resolve audio-size warnings. PCM samples are unchanged. This fixes the confirmed header defect; Resolve crashes, scripting connection failures and first-pass playback latency remain under investigation.
 
 - **Playback cache:** replace the four-frame limit with a 256 MiB idle-frame budget and least-recently-used eviction. Resolve’s read-ahead window can be reused without retaining every open DNG frame indefinitely.
@@ -38,6 +50,18 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 ## Français
 
 ### Nouveautés de @VERSION@
+
+- **Gestion des couleurs Kubik KINO :** nouvelle option des Réglages à côté de Kodak 2383. La sortie du groupe utilise la LUT gratuite Kubik KINO de KOLOR (inspirée du film de tirage Kodak 2383), qui lit directement DaVinci Wide Gamut / Intermediate et compresse les hautes lumières saturées au lieu de les écrêter. Le modèle Kodak est réutilisé avec son CST Cineon désactivé. Les Réglages renvoient vers la page de téléchargement (https://kolor.company/kubik-luts-for-final-cut-pro-and-davinci-resolve/) et signalent l’absence des LUT ; la création de projet s’arrête avant Resolve si elles ne sont pas installées.
+
+- **Cadence de timeline et ralenti :** la modale Créer projet propose la cadence de la timeline, présélectionne la cadence la plus fréquente parmi les plans montés (avec leur nombre) et propose toujours 23,976, 24 et 25 fps. Si des plans à 36 ou 48 fps sont détectés, une option (activée par défaut, également dans les Réglages) conforme dans Resolve les plans d’au moins 1,4× la cadence de la timeline, avant la synchro audio et l’ajout à la timeline : chaque image est lue au ralenti. Chaque plan conformé est signalé ; un refus conserve la cadence source et est signalé aussi. Les cadences proches (25 → 24, 30 → 24) restent en vitesse réelle.
+
+- **Gyroflow sur les plans ajoutés :** présence d’un modèle Gyroflow(NiYien) exigée avant l’import dans All shots. Sans modèle disponible, arrêt avant tout import de plans. Un échec de copie ou de vérification du plugin est signalé comme un échec du plan, au lieu d’un simple avertissement d’import réussi.
+
+- **Projet lié déjà ouvert :** prise en charge d’une réponse vide de Resolve lorsque le projet demandé est déjà actif. Après sauvegarde réussie, fermeture puis réouverture dans le dossier vérifié du lien ; un échec de sauvegarde ou de fermeture arrête l’opération. Les contrôles de bibliothèque et de dossier sont conservés.
+
+- **Connexion à Resolve :** si la découverte par défaut/loopback échoue, réessai via les adresses actuellement attribuées à ce Mac. Corrige les instances accessibles via l’adresse locale du Mac, sans modifier les préférences de scripts ni coder une adresse IP fixe. S’applique à l’ouverture, la création et au désanamorphosage.
+
+- **Actions des projets :** Ouvrir projet passe en première position et occupe la même largeur que les autres boutons. Le titre est demandé dans une modale après le choix de Créer projet, y compris depuis la barre des menus ; annuler conserve le titre mémorisé et un titre vide ne peut pas être validé.
 
 - **En-têtes WAV virtuels :** correction des tailles RIFF et PCM, qui annonçaient huit octets au-delà des limites du fichier virtuel et provoquaient des avertissements audio dans Resolve. Les échantillons PCM sont inchangés. Cette correction traite le défaut d’en-tête confirmé ; les plantages de Resolve, l’échec de connexion aux scripts et les ralentissements à la première lecture restent en cours d’investigation.
 

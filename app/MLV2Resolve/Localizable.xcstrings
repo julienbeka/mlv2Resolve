@@ -2966,6 +2966,125 @@
           }
         }
       }
+    },
+    "Play %@ fps clips in slow motion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play %@ fps clips in slow motion"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire les plans à %@ fps au ralenti"
+          }
+        }
+      }
+    },
+    "High frame rate clips are conformed to the timeline frame rate: every frame is kept, so 48 fps plays at 50 % on a 24 fps timeline.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High frame rate clips are conformed to the timeline frame rate: every frame is kept, so 48 fps plays at 50 % on a 24 fps timeline."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les plans à haute cadence sont conformés à la cadence de la timeline : chaque image est conservée, ainsi un plan à 48 fps est lu à 50 % sur une timeline à 24 fps."
+          }
+        }
+      }
+    },
+    "Play high frame rate clips in slow motion": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play high frame rate clips in slow motion"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire les plans à haute cadence au ralenti"
+          }
+        }
+      }
+    },
+    "Clips at least 1.4× the timeline frame rate, such as 36 or 48 fps on a 24 or 25 fps timeline, are conformed so every frame plays in slow motion.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clips at least 1.4× the timeline frame rate, such as 36 or 48 fps on a 24 or 25 fps timeline, are conformed so every frame plays in slow motion."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les plans dont la cadence atteint au moins 1,4× celle de la timeline (36 ou 48 fps sur une timeline à 24 ou 25 fps) sont conformés pour que chaque image soit lue au ralenti."
+          }
+        }
+      }
+    },
+    "Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output has the Kubik LUT; the Kodak model’s Cineon CST is kept but disabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output has the Kubik LUT; the Kodak model’s Cineon CST is kept but disabled."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kubik KINO, LUT gratuite de KOLOR inspirée du film de tirage Kodak 2383, lit directement DaVinci Wide Gamut / Intermediate. La LUT 2383 de Resolve exige d’abord une conversion en log Cineon et écrête les hautes lumières saturées ; la transformation d’affichage de Kubik les compresse, si bien que les lumières vives et la peau gardent leur couleur. La sortie du groupe reçoit la LUT Kubik ; le CST Cineon du modèle Kodak est conservé mais désactivé."
+          }
+        }
+      }
+    },
+    "Download Kubik LUTs and read how the KINO look works": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download Kubik LUTs and read how the KINO look works"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger les LUT Kubik et découvrir le rendu KINO"
+          }
+        }
+      }
+    },
+    "Kubik LUTs not found in Resolve’s LUT folder. Install them before creating a project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kubik LUTs not found in Resolve’s LUT folder. Install them before creating a project."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LUT Kubik introuvables dans le dossier LUT de Resolve. Installez-les avant de créer un projet."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

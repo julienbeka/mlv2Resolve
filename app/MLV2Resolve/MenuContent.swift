@@ -68,7 +68,43 @@ enum MenuActions {
     }
 
     static func createProject(state: AppState) {
+        guard resolveURL != nil, !state.openingResolve, !state.waitingForResolveGyro else { return }
+        Task {
+            // Header reads are short, but stay off the main thread for shoots with many clips.
+            let rates = await state.mountedFrameRates()
+            createProject(state: state, detectedFrameRates: rates)
+        }
+    }
+
+    private static func createProject(state: AppState, detectedFrameRates: [Double]) {
         guard let url = resolveURL, !state.openingResolve, !state.waitingForResolveGyro else { return }
+        let titlePrompt = NSAlert()
+        titlePrompt.messageText = String(localized: "Create Project")
+        titlePrompt.informativeText = String(localized: "Title of the project to create")
+        let titleField = NSTextField(string: state.resolvedProjectName)
+        titleField.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+        titleField.setAccessibilityLabel(titlePrompt.informativeText)
+        let frameRates = FrameRateControls(state: state, detected: detectedFrameRates)
+        let accessory = NSStackView(views: [titleField] + frameRates.views)
+        accessory.orientation = .vertical
+        accessory.alignment = .leading
+        accessory.spacing = 8
+        accessory.frame = NSRect(x: 0, y: 0, width: 320, height: accessory.fittingSize.height)
+        titleField.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        titlePrompt.accessoryView = accessory
+        let createButton = titlePrompt.addButton(withTitle: String(localized: "Create Project"))
+        titlePrompt.addButton(withTitle: String(localized: "Cancel"))
+        let titleDelegate = ProjectTitleFieldDelegate(createButton: createButton)
+        titleField.delegate = titleDelegate
+        titlePrompt.window.initialFirstResponder = titleField
+        NSApp.activate(ignoringOtherApps: true)
+        let titleResponse = withExtendedLifetime(titleDelegate) { titlePrompt.runModal() }
+        guard titleResponse == .alertFirstButtonReturn else { return }
+        let title = titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        state.projectName = title
+        let frameRate = frameRates.selectedFrameRate
+        if let slowMotion = frameRates.slowMotion { state.slowMotionHighFrameRates = slowMotion }
         var waitForGyro = false
         if state.gyro?.progress.isActive == true {
             let alert = NSAlert()
@@ -94,7 +130,7 @@ enum MenuActions {
                 alert.addButton(withTitle: String(localized: "Save and Open"))
                 NSApp.activate(ignoringOtherApps: true)
                 return alert.runModal() == .alertSecondButtonReturn
-            }, createOnly: true)
+            }, createOnly: true, frameRate: frameRate)
             if let result { showDetail(result.text, style: result.isError ? .warning : .informational) {} }
         }
     }
@@ -133,6 +169,66 @@ enum MenuActions {
         a.addButton(withTitle: String(localized: "OK"))
         a.runModal()
         clear()
+    }
+}
+
+/// Timeline cadence controls of the creation modal: the most frequent cadence is preselected,
+/// and 23.976/24/25 fps are always offered so 36/48 fps clips can become slow motion.
+@MainActor
+private struct FrameRateControls {
+    let popup: NSPopUpButton
+    let slowMotionBox: NSButton?
+    let views: [NSView]
+    private let rates: [Double]
+
+    init(state: AppState, detected: [Double]) {
+        let choice = ResolveProject.frameRateChoice(detected: detected)
+        let preferred = state.timelineFrameRate ?? choice.suggested
+        rates = Set(choice.options + [preferred]).sorted()
+        let label = NSTextField(labelWithString: String(localized: "Timeline Frame Rate"))
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+        popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        let counts = Dictionary(grouping: detected.map { ($0 * 1000).rounded() / 1000 }, by: { $0 }).mapValues(\.count)
+        for rate in rates {
+            var title = formatNumber(rate, digits: rate == rate.rounded() ? 0 : 3) + " fps"
+            if let count = counts[rate] { title += " · " + String(localized: "\(count) clips") }
+            popup.addItem(withTitle: title)
+        }
+        popup.selectItem(at: rates.firstIndex(of: preferred) ?? 0)
+        popup.setAccessibilityLabel(label.stringValue)
+        var views: [NSView] = [label, popup]
+        if !choice.highSpeedRates.isEmpty {
+            let speeds = choice.highSpeedRates.map { formatNumber($0, digits: $0 == $0.rounded() ? 0 : 3) }.joined(separator: ", ")
+            let box = NSButton(checkboxWithTitle: String(localized: "Play \(speeds) fps clips in slow motion"), target: nil, action: nil)
+            box.state = state.slowMotionHighFrameRates ? .on : .off
+            let hint = NSTextField(wrappingLabelWithString: String(localized: "High frame rate clips are conformed to the timeline frame rate: every frame is kept, so 48 fps plays at 50 % on a 24 fps timeline."))
+            hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            hint.textColor = .secondaryLabelColor
+            hint.preferredMaxLayoutWidth = 320
+            slowMotionBox = box
+            views += [box, hint]
+        } else {
+            slowMotionBox = nil
+        }
+        self.views = views
+    }
+
+    var selectedFrameRate: Double { rates[max(0, popup.indexOfSelectedItem)] }
+    /// nil when no high frame rate clip was detected: the saved preference is left unchanged.
+    var slowMotion: Bool? { slowMotionBox.map { $0.state == .on } }
+}
+
+/// Keep Return and the creation button disabled until the modal has a title.
+@MainActor
+private final class ProjectTitleFieldDelegate: NSObject, NSTextFieldDelegate {
+    private let createButton: NSButton
+
+    init(createButton: NSButton) { self.createButton = createButton }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        createButton.isEnabled = !field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 

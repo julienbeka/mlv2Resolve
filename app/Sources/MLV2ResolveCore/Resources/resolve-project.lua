@@ -193,11 +193,13 @@ local ok,err=pcall(function()
       end
       if not pre:SetNodeEnabled(1,true) then error('Could not enable group input CST') end
       for n=1,COLOR_POST_NODE_COUNT do
-        if not post:SetNodeEnabled(n,true) then error('Could not enable group output node ' .. n) end
+        local enabled=true
+        for _,off in ipairs(COLOR_DISABLED_NODES) do if off==n then enabled=false end end
+        if not post:SetNodeEnabled(n,enabled) then error('Could not set group output node ' .. n) end
       end
-      -- Bind the installed built-in LUT; no LUT data is redistributed with the model.
+      -- Bind the installed LUT (Resolve's own or the user's Kubik install); no LUT data is redistributed.
       if COLOR_LUT then
-        if not post:SetLUT(2,COLOR_LUT) or post:GetLUT(2)~=COLOR_LUT then
+        if not post:SetLUT(COLOR_LUT_NODE,COLOR_LUT) or post:GetLUT(COLOR_LUT_NODE)~=COLOR_LUT then
           error('Required Resolve LUT unavailable: ' .. COLOR_LUT)
         end
       end
@@ -241,6 +243,7 @@ local ok,err=pcall(function()
           if not gyroSource and hasGyro(item) then gyroSource=item end
         end
       end
+      if not gyroSource then error('All shots has no Gyroflow(NiYien) model; no clips were imported') end
       -- Empty timelines have no member clip from which to recover the project group.
       if not colorGroup then
         for _,group in ipairs(project:GetColorGroupsList() or {}) do
@@ -249,7 +252,7 @@ local ok,err=pcall(function()
       end
       if not colorGroup then colorGroup=project:AddColorGroup('All') end
       if not colorGroup or colorGroup:GetName()~='All' then error('Could not prepare color group All; import cancelled') end
-      if not gyroSource then warn('All shots: no existing Gyroflow model found') end
+
     end
     for _,name in ipairs(shoot.warnings) do warn(shoot.name .. ': ' .. name) end
     for index,c in ipairs(shoot.clips) do
@@ -259,6 +262,22 @@ local ok,err=pcall(function()
           local video=(pool:ImportMedia({{FilePath=c.path,StartIndex=c.first,EndIndex=c.last}}) or {})[1]
           if not video then error('DNG import refused') end
           seen[c.dir]=true; imported=imported+1
+          -- High-speed clips (36/48 fps on a 23.976/24/25 fps timeline) are conformed to the
+          -- timeline cadence before audio sync and timeline use, so every frame plays as slow motion.
+          local timelineRate=tostring(project:GetSetting('timelineFrameRate') or '')
+          local timelineFPS=tonumber(timelineRate)
+          if SLOW_MOTION and c.fps and timelineFPS and timelineFPS>0 and c.fps/timelineFPS>=1.4 then
+            local before=tonumber(property(video,'FPS'))
+            if not before or math.abs(before-timelineFPS)>0.001 then
+              video:SetClipProperty('FPS',timelineRate)
+              local after=tonumber(property(video,'FPS'))
+              if after and math.abs(after-timelineFPS)<=0.001 then
+                warn(string.format('%s: slow motion %g → %s fps (%d%%)',c.name,c.fps,timelineRate,math.floor(timelineFPS/c.fps*100+0.5)))
+              else
+                warn(string.format('%s: slow motion refused, clip kept at %g fps',c.name,c.fps))
+              end
+            end
+          end
           if c.wav then
             local audio=(pool:ImportMedia({c.wav}) or {})[1]
             if not audio then warn(c.name .. ': WAV import refused')
@@ -291,8 +310,9 @@ local ok,err=pcall(function()
             local timelineItems=pool:AppendToTimeline({video}) or {}
             if #timelineItems==0 then warn(c.name .. ': timeline append refused') end
             for _,item in ipairs(timelineItems) do
-              if gyroSource and (not gyroSource:CopyGrades({item}) or not hasGyro(item)) then
-                warn(c.name .. ': Gyroflow(NiYien) node could not be applied')
+              if gyroSource then
+                gyroSource:CopyGrades({item})
+                if not hasGyro(item) then error(c.name .. ': Gyroflow(NiYien) node could not be applied') end
               end
               -- Assign after copying clip processing, then verify membership on the new item.
               if colorGroup and not item:AssignToColorGroup(colorGroup) then error(c.name .. ': color group assignment refused') end

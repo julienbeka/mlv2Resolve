@@ -162,6 +162,7 @@ struct ResolveSection: View {
     @ObservedObject var state: AppState
     @ObservedObject var projects: ResolveProjectStore
     @State private var existingPrompt = false
+    @State private var projectPickerPresented = false
     private var working: Bool { state.openingResolve || state.waitingForResolveGyro || state.desqueezing }
     private var relevant: [ResolveProjectStore.Link] {
         distinctLinks(projects.links.filter { state.mounted.contains($0.source) })
@@ -196,26 +197,33 @@ struct ResolveSection: View {
                         .accessibilityLabel(Text(verbatim: progress.task))
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Title of the project to create")
-                    .font(.caption).foregroundStyle(.secondary)
-                TextField("Title of the project to create", text: $state.projectName, prompt: Text(verbatim: "My Project"))
-                    .textFieldStyle(.roundedBorder).disabled(working)
-            }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                Button { projectPickerPresented = true } label: {
+                    HStack {
+                        Label("Open Project", systemImage: "folder")
+                        Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                    }.frame(maxWidth: .infinity)
+                }
+                    .popover(isPresented: $projectPickerPresented, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(uniqueLinks) { link in
+                                Button {
+                                    projectPickerPresented = false
+                                    MenuActions.openLinked(link, state: state)
+                                } label: {
+                                    Text(verbatim: link.name).frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered).controlSize(.large)
+                        .padding(12).frame(minWidth: 240)
+                    }
+                    .disabled(working || projects.links.isEmpty || MenuActions.resolveURL == nil)
                 Button {
                     projects.reloadReceipts()
                     if relevant.isEmpty { MenuActions.createProject(state: state) } else { existingPrompt = true }
                 } label: { Label("Create Project", systemImage: "plus.rectangle.on.rectangle").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).disabled(working || state.mounted.isEmpty || MenuActions.resolveURL == nil)
-                Menu {
-                    ForEach(uniqueLinks) { link in
-                        Button { MenuActions.openLinked(link, state: state) } label: {
-                            Text(verbatim: link.name)
-                        }
-                    }
-                } label: { Label("Open Project", systemImage: "folder").frame(maxWidth: .infinity) }
-                    .disabled(working || projects.links.isEmpty || MenuActions.resolveURL == nil)
                 Button { MenuActions.openResolve(state: state) } label: { Label("Open Resolve", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity) }
                     .disabled(working || MenuActions.resolveURL == nil)
                 Button { MenuActions.desqueeze(state: state) } label: { Label("Desqueeze in Resolve", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right").frame(maxWidth: .infinity) }

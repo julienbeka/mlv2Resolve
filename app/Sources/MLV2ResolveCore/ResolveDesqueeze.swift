@@ -146,10 +146,11 @@ public enum ResolveDesqueeze {
         }
     }
 
-    static func runProcess(_ executable: URL, script: String, timeout: TimeInterval, resetTimeoutOnOutput: Bool = false, onOutput: (@Sendable (String) -> Void)? = nil) throws -> String {
+    static func runProcess(_ executable: URL, script: String, timeout: TimeInterval, resetTimeoutOnOutput: Bool = false, onOutput: (@Sendable (String) -> Void)? = nil, localAddresses: [String]? = nil) throws -> String {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("mlv2Resolve-desqueeze-\(UUID().uuidString).lua")
-        do { try script.write(to: file, atomically: true, encoding: .utf8) } catch {
+        let prepared = ResolveConnection.scriptPrefix(addresses: localAddresses ?? ResolveConnection.localIPv4Addresses()) + script
+        do { try prepared.write(to: file, atomically: true, encoding: .utf8) } catch {
             throw RunError.launch(error.localizedDescription)
         }
         defer { try? FileManager.default.removeItem(at: file) }

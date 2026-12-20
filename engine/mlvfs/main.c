@@ -1547,6 +1547,38 @@ static char *mlvfs_resolve_virtual(const char *path)
 
 static void dng_stamp_mode_generation(struct FUSE_STAT *stbuf);
 
+/**
+ * A DNG only exists as `<clip>_NNNNNN.dng` (six digits) for a frame the MLV has, `<clip>` being the
+ * folder it is listed in (or that folder's name without its extension). Any other `.dng` name used to
+ * get the attributes of frame 0: tools probing a numbered sequence (FFmpeg's image2, so Gyroflow)
+ * never found its end and fell back to a single image.
+ */
+static int is_listed_dng(const char *path, const char *mlv_filename)
+{
+    const char *sep = find_last_separator(path);
+    const char *name = sep ? sep + 1 : path;
+    size_t len = strlen(name);
+    if (len < 12 || strcmp(name + len - 4, ".dng") != 0 || name[len - 11] != '_') return 0;
+    for (size_t i = len - 10; i < len - 4; i++)
+    {
+        if (name[i] < '0' || name[i] > '9') return 0;
+    }
+    if (!sep) return 0;
+    const char *parent = sep;
+    while (parent > path && parent[-1] != '/' && parent[-1] != '\\') parent--;
+    size_t parent_len = (size_t)(sep - parent);
+    size_t prefix_len = len - 11;
+    int same = parent_len == prefix_len && strncmp(parent, name, prefix_len) == 0;
+    if (!same)
+    {
+        const char *dot = NULL;
+        for (const char *c = parent; c < sep; c++) if (*c == '.') dot = c;
+        same = dot && (size_t)(dot - parent) == prefix_len && strncmp(parent, name, prefix_len) == 0;
+    }
+    if (!same) return 0;
+    return atoi(name + len - 10) < mlv_get_frame_count(mlv_filename);
+}
+
 static int mlvfs_getattr(const char *path, struct FUSE_STAT *stbuf)
 {
     memset(stbuf, 0, sizeof(struct FUSE_STAT));
@@ -1637,7 +1669,11 @@ static int mlvfs_getattr(const char *path, struct FUSE_STAT *stbuf)
     /* so this must be a virtual file, fetch MLV name and path */
     if (mlvfs_resolve_path(path, &mlv_filename, &path_in_mlv))
     {
-        if (string_ends_with(path_in_mlv, ".dng") || string_ends_with(path_in_mlv, ".wav") || string_ends_with(path_in_mlv, ".gif") || string_ends_with(path_in_mlv, ".log"))
+        if (string_ends_with(path_in_mlv, ".dng") && !is_listed_dng(path, mlv_filename))
+        {
+            /* not a frame of this clip: -ENOENT */
+        }
+        else if (string_ends_with(path_in_mlv, ".dng") || string_ends_with(path_in_mlv, ".wav") || string_ends_with(path_in_mlv, ".gif") || string_ends_with(path_in_mlv, ".log"))
         {
             /* if it's a file in root, all accesses to DNG, WAV, GIF and LOG are redirected */
             struct FUSE_STAT * dng_st = NULL;

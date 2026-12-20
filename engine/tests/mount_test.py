@@ -644,6 +644,14 @@ def main():
         if a.expect_frames is not None:
             assert len(dngs) == a.expect_frames, "expected %d frames, got %d" % (a.expect_frames, len(dngs))
 
+        # Only listed frames exist: a numbered-sequence probe (FFmpeg image2, Gyroflow) must find the end.
+        prefix = dngs[0][:-len("000000.dng")]
+        for phantom in ["%s%06d.dng" % (prefix, len(dngs)), "%s%06d.dng" % (prefix, 1 << 20),
+                        prefix + "%06d.dng", "not_a_frame.dng", prefix + "00001.dng"]:
+            assert not os.path.exists(os.path.join(cdir, phantom)), "phantom DNG exists: " + phantom
+        assert os.path.exists(os.path.join(cdir, dngs[-1])), "last listed DNG missing"
+        print("phantom DNG names: ENOENT")
+
         tags = read_ifd0(os.path.join(cdir, dngs[0]))
         width, height = tags.get(256, [None])[0], tags.get(257, [None])[0]
         scale = tags.get(50718)

@@ -2,6 +2,8 @@
 
 ### Changes in @VERSION@
 
+- **DNG sequences on the mount:** MLVFS answered any `.dng` name in a clip folder (e.g. a frame number past the end) with frame 0's attributes, so FFmpeg-based readers probing a numbered sequence never found its end and fell back to a single image. Only listed frames (`<clip>_NNNNNN.dng` below the frame count) exist now. Gyroflow opened from the Resolve plugin (“Open in Gyroflow”) reads the whole clip instead of one frame.
+
 - **Regenerate on refused clips:** Regenerate on a clip whose sync is refused (uncertain match or not enough motion) now rewrites its .gyroflow at the clock position, after backing up the current file, instead of leaving the old file in place.
 
 - **Gyroflow playback of DNG sequences:** Gyroflow’s player only found the first frame of a DNG sequence read directly on the MLVFS mount (shown as 1/1 at 25 fps, no seeking). New .gyroflow projects now point to a folder of symbolic links to the clip’s frames, `.mlv2resolve-gyro/frames/<clip>/` next to the project, through which Gyroflow reads the whole sequence at the clip’s frame rate. The shoot must still be mounted. Existing projects keep their video path; regenerate them to use the link folder.
@@ -62,6 +64,8 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 ## Français
 
 ### Nouveautés de @VERSION@
+
+- **Séquences DNG sur le montage :** MLVFS répondait à n’importe quel nom `.dng` d’un dossier de plan (par exemple un numéro d’image au-delà de la fin) avec les attributs de l’image 0 ; les lecteurs basés sur FFmpeg qui sondent une séquence numérotée n’en trouvaient jamais la fin et se rabattaient sur une seule image. Seules les images listées (`<plan>_NNNNNN.dng` sous le nombre d’images) existent désormais. Gyroflow ouvert depuis le plugin Resolve (« Open in Gyroflow ») lit tout le plan au lieu d’une image.
 
 - **Régénérer un plan refusé :** « Regenerate » sur un plan dont la synchro est refusée (correspondance incertaine ou mouvement insuffisant) réécrit désormais son .gyroflow à la position donnée par l’horloge, après sauvegarde du fichier actuel, au lieu de laisser l’ancien fichier en place.
 

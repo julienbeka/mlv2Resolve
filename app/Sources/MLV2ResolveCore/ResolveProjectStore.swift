@@ -57,7 +57,7 @@ public final class ResolveProjectStore: ObservableObject {
         try? FileManager.default.removeItem(at: receiptsURL)
     }
     private func persist() { defaults.set(try? JSONEncoder().encode(links), forKey: Self.key) }
-    private static func unhex(_ s: String) -> String? {
+    nonisolated static func unhex(_ s: String) -> String? {
         guard s.count % 2 == 0 else { return nil }
         var bytes: [UInt8] = []; var index = s.startIndex
         while index < s.endIndex {

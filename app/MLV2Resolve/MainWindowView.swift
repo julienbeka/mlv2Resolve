@@ -214,11 +214,20 @@ struct ResolveSection: View {
                                     Text(verbatim: link.name).frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
+                            if !uniqueLinks.isEmpty { Divider().padding(.vertical, 2) }
+                            Button {
+                                projectPickerPresented = false
+                                MenuActions.linkExisting(state: state)
+                            } label: {
+                                Label("Link Existing Project…", systemImage: "link").frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .disabled(state.mounted.isEmpty)
+                            .help("Use a project already in Resolve for the mounted footage")
                         }
                         .buttonStyle(.bordered).controlSize(.large)
                         .padding(12).frame(minWidth: 240)
                     }
-                    .disabled(working || projects.links.isEmpty || MenuActions.resolveURL == nil)
+                    .disabled(working || (projects.links.isEmpty && state.mounted.isEmpty) || MenuActions.resolveURL == nil)
                 Button {
                     projects.reloadReceipts()
                     if relevant.isEmpty { MenuActions.createProject(state: state) } else { existingPrompt = true }
@@ -232,7 +241,7 @@ struct ResolveSection: View {
             if MenuActions.resolveURL == nil {
                 Text("DaVinci Resolve wasn't found — you can install it later.").font(.caption).foregroundStyle(.secondary)
             } else if projects.links.isEmpty {
-                Text("No linked project yet. Create a project from your mounted shoots.").font(.caption).foregroundStyle(.secondary)
+                Text("No linked project yet. Create a project from your mounted shoots, or link one already in Resolve from Open Project.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .confirmationDialog("A linked project already exists", isPresented: $existingPrompt, titleVisibility: .visible) {

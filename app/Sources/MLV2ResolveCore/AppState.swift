@@ -427,6 +427,37 @@ public final class AppState: ObservableObject {
         refreshProjectMenuScript()
     }
 
+    /// Names of the mounted shoots, to propose the Resolve project that matches them.
+    public var mountedShootNames: [String] { mounted.sorted().compactMap { resolveShoots[$0]?.shoot.name } }
+
+    /// Lists the projects of Resolve's current library, launching Resolve first if needed. nil while busy.
+    public func listResolveProjects(launch: () async throws -> Void) async -> ResolveProjectList.Outcome? {
+        guard !openingResolve, !desqueezing, !waitingForResolveGyro else { return nil }
+        openingResolve = true
+        let progressID = UUID()
+        projectProgressID = progressID
+        resolveProjectProgress = .init(fraction: 0.2, task: ResolveProject.text("Waiting for Resolve…", "Connexion à Resolve…"))
+        defer { openingResolve = false; projectProgressID = nil; resolveProjectProgress = nil }
+        do { try await launch() } catch { return .failed(error.localizedDescription) }
+        guard let runner = projectRunner else { return .failed(ResolveProject.guide) }
+        if let probe = projectProbeRunner, !(await ResolveProject.waitForConnection(runner: probe)) { return .unavailable }
+        publishProjectProgress(.init(fraction: 0.7, task: ResolveProject.text("Listing Resolve projects…", "Liste des projets Resolve…")), id: progressID)
+        return await ResolveProjectList.list(runner: runner)
+    }
+
+    /// Links an existing Resolve project to every mounted shoot, replacing their current links (the projects
+    /// themselves are not changed). Returns the link to open, nil when nothing is mounted.
+    @discardableResult
+    public func linkResolveProject(_ project: ResolveProjectList.Project) -> ResolveProjectStore.Link? {
+        let sources = mounted.sorted().compactMap { resolveShoots[$0]?.shoot.folder.standardizedFileURL.path }
+        let links = sources.map {
+            ResolveProjectStore.Link(source: $0, name: project.name, database: project.database, folder: project.folder)
+        }
+        links.forEach(projects.record)
+        if !links.isEmpty { refreshProjectMenuScript() }
+        return links.first
+    }
+
     private func refreshProjectMenuScript() {
         guard let dir = resolveScriptsDir else { return }
         projectMenuTask?.cancel()

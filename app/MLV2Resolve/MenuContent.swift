@@ -67,6 +67,49 @@ enum MenuActions {
         }
     }
 
+    /// Lists the projects of Resolve's library, links the chosen one to the mounted shoots, then opens it.
+    static func linkExisting(state: AppState) {
+        guard let url = resolveURL, !state.mounted.isEmpty else { return }
+        Task {
+            guard let outcome = await state.listResolveProjects(launch: {
+                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            }) else { return }
+            let listing: ResolveProjectList.Listing
+            switch outcome {
+            case .listed(let l): listing = l
+            case .unavailable:
+                let message = ResolveProject.message(.unavailable)
+                showDetail(message.text, style: .warning) {}
+                return
+            case .failed(let text):
+                showDetail(text, style: .warning) {}
+                return
+            }
+            guard !listing.projects.isEmpty else {
+                showDetail(String(localized: "This Resolve project library has no project yet. Use Create Project instead."), style: .informational) {}
+                return
+            }
+            let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 26), pullsDown: false)
+            popup.addItems(withTitles: listing.projects.map(\.path))
+            let suggested = ResolveProjectList.suggested(in: listing.projects, shootNames: state.mountedShootNames,
+                                                         current: listing.current)
+            if let suggested, let index = listing.projects.firstIndex(of: suggested) { popup.selectItem(at: index) }
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Link Existing Project")
+            let shoots = state.mountedShootNames.joined(separator: ", ")
+            alert.informativeText = String(localized: "Choose the Resolve project to use for \(shoots). The project is opened next; clips missing from it can then be added.")
+            popup.setAccessibilityLabel(alert.messageText)
+            alert.accessoryView = popup
+            alert.addButton(withTitle: String(localized: "Link and Open"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn,
+                  listing.projects.indices.contains(popup.indexOfSelectedItem),
+                  let link = state.linkResolveProject(listing.projects[popup.indexOfSelectedItem]) else { return }
+            openLinked(link, state: state)
+        }
+    }
+
     static func createProject(state: AppState) {
         guard resolveURL != nil, !state.openingResolve, !state.waitingForResolveGyro else { return }
         Task {
@@ -283,6 +326,8 @@ struct MenuContent: View {
         Button("Choose Folder…") { MenuActions.chooseFolder(state: state) }
         Button("Create Project") { MenuActions.createProject(state: state) }
             .disabled(state.mounted.isEmpty || state.openingResolve || state.waitingForResolveGyro)
+        Button("Link Existing Project…") { MenuActions.linkExisting(state: state) }
+            .disabled(state.mounted.isEmpty || MenuActions.resolveURL == nil || state.openingResolve || state.waitingForResolveGyro || state.desqueezing)
         Button("Open Resolve") { MenuActions.openResolve(state: state) }
             .disabled(MenuActions.resolveURL == nil || state.openingResolve || state.waitingForResolveGyro || state.desqueezing)
         Button("Desqueeze in Resolve") { MenuActions.desqueeze(state: state) }

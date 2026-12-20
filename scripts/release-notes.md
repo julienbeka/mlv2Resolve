@@ -2,6 +2,8 @@
 
 ### Changes in @VERSION@
 
+- **Link an existing Resolve project:** Open Project (and the menu bar) now offers “Link Existing Project…”. It lists the projects of Resolve's current library, folders included, proposes the one named like the mounted footage, links it to the mounted shoots (replacing their previous link) and opens it, offering to add the clips it is missing. Useful when a project was made before, or its link was removed.
+
 - **Moved or copied shoots:** a folder synced by mlv2Resolve, then moved to another folder, disk or Mac, lost its gyro sync history: its .gyroflow files showed as “Existing .gyroflow” (not mlv2Resolve's) and refused clips were analysed again. Synced clips, refusals and per-clip lens and position are now found again from the clip's former location (file name, and the same gyro log for a written .gyroflow), so nothing is recomputed.
 
 - **Thumbnails of 1x3 anamorphic clips:** DNG thumbnails of clips recorded with a non-square pixel aspect (e.g. 1600×2008 shown as 4800×2008) were black with a band of noise. They are now developed with Core Image's RAW filter.
@@ -68,6 +70,8 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 ## Français
 
 ### Nouveautés de @VERSION@
+
+- **Lier un projet Resolve existant :** Ouvrir projet (et la barre des menus) propose « Lier un projet existant… ». La liste des projets de la bibliothèque Resolve courante, dossiers compris, s'affiche avec en premier celui qui porte le nom des rushes montés ; le projet choisi est lié aux tournages montés (à la place de leur lien précédent) puis ouvert, avec la proposition d'y ajouter les plans manquants. Utile pour un projet créé auparavant ou dont le lien a été supprimé.
 
 - **Dossiers déplacés ou copiés :** un dossier synchronisé par mlv2Resolve puis déplacé (autre dossier, disque ou Mac) perdait son historique de synchro gyro : ses .gyroflow apparaissaient comme « .gyroflow existant » (non écrit par mlv2Resolve) et les clips refusés étaient réanalysés. Les clips synchronisés, les refus et l’objectif et la position propres à chaque clip sont maintenant retrouvés depuis l’ancien emplacement du clip (même nom de fichier, et même log gyro pour un .gyroflow écrit) : rien n’est recalculé.
 

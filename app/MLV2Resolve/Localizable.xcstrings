@@ -2385,23 +2385,6 @@
         }
       }
     },
-    "No linked project yet. Create a project from your mounted shoots.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No linked project yet. Create a project from your mounted shoots."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun projet lié. Créez un projet à partir de vos tournages montés."
-          }
-        }
-      }
-    },
     "A linked project already exists": {
       "extractionState": "manual",
       "localizations": {
@@ -3116,6 +3099,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trop peu de mouvement exploitable pour synchroniser ce plan : il a été placé dans %@ d’après le décalage d’horloge appris sur les plans synchronisés (décalage %@ ms). L’écart peut atteindre plusieurs centaines de millisecondes : affinez la synchro dans Gyroflow avant de vous fier à la stabilisation."
+          }
+        }
+      }
+    },
+    "No linked project yet. Create a project from your mounted shoots, or link one already in Resolve from Open Project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No linked project yet. Create a project from your mounted shoots, or link one already in Resolve from Open Project."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun projet lié. Créez un projet à partir de vos tournages montés, ou liez un projet déjà présent dans Resolve depuis Ouvrir projet."
+          }
+        }
+      }
+    },
+    "Link Existing Project…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link Existing Project…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lier un projet existant…"
+          }
+        }
+      }
+    },
+    "Link Existing Project": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link Existing Project"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lier un projet existant"
+          }
+        }
+      }
+    },
+    "Link and Open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link and Open"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lier et ouvrir"
+          }
+        }
+      }
+    },
+    "Use a project already in Resolve for the mounted footage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a project already in Resolve for the mounted footage"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser un projet déjà présent dans Resolve pour les rushes montés"
+          }
+        }
+      }
+    },
+    "Choose the Resolve project to use for %@. The project is opened next; clips missing from it can then be added.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the Resolve project to use for %@. The project is opened next; clips missing from it can then be added."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez le projet Resolve à utiliser pour %@. Il est ensuite ouvert ; les plans qui y manquent peuvent alors être ajoutés."
+          }
+        }
+      }
+    },
+    "This Resolve project library has no project yet. Use Create Project instead.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Resolve project library has no project yet. Use Create Project instead."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette bibliothèque de projets Resolve ne contient encore aucun projet. Utilisez plutôt Créer projet."
           }
         }
       }

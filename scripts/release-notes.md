@@ -2,6 +2,10 @@
 
 ### Changes in @VERSION@
 
+- **Moved or copied shoots:** a folder synced by mlv2Resolve, then moved to another folder, disk or Mac, lost its gyro sync history: its .gyroflow files showed as “Existing .gyroflow” (not mlv2Resolve's) and refused clips were analysed again. Synced clips, refusals and per-clip lens and position are now found again from the clip's former location (file name, and the same gyro log for a written .gyroflow), so nothing is recomputed.
+
+- **Thumbnails of 1x3 anamorphic clips:** DNG thumbnails of clips recorded with a non-square pixel aspect (e.g. 1600×2008 shown as 4800×2008) were black with a band of noise. They are now developed with Core Image's RAW filter.
+
 - **DNG sequences on the mount:** MLVFS answered any `.dng` name in a clip folder (e.g. a frame number past the end) with frame 0's attributes, so FFmpeg-based readers probing a numbered sequence never found its end and fell back to a single image. Only listed frames (`<clip>_NNNNNN.dng` below the frame count) exist now. Gyroflow opened from the Resolve plugin (“Open in Gyroflow”) reads the whole clip instead of one frame.
 
 - **Regenerate on refused clips:** Regenerate on a clip whose sync is refused (uncertain match or not enough motion) now rewrites its .gyroflow at the clock position, after backing up the current file, instead of leaving the old file in place.
@@ -64,6 +68,10 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 ## Français
 
 ### Nouveautés de @VERSION@
+
+- **Dossiers déplacés ou copiés :** un dossier synchronisé par mlv2Resolve puis déplacé (autre dossier, disque ou Mac) perdait son historique de synchro gyro : ses .gyroflow apparaissaient comme « .gyroflow existant » (non écrit par mlv2Resolve) et les clips refusés étaient réanalysés. Les clips synchronisés, les refus et l’objectif et la position propres à chaque clip sont maintenant retrouvés depuis l’ancien emplacement du clip (même nom de fichier, et même log gyro pour un .gyroflow écrit) : rien n’est recalculé.
+
+- **Vignettes des clips anamorphiques 1x3 :** les vignettes DNG des clips à pixels non carrés (p. ex. 1600×2008 affichés en 4800×2008) étaient noires avec une bande de bruit. Elles sont maintenant développées avec le filtre RAW de Core Image.
 
 - **Séquences DNG sur le montage :** MLVFS répondait à n’importe quel nom `.dng` d’un dossier de plan (par exemple un numéro d’image au-delà de la fin) avec les attributs de l’image 0 ; les lecteurs basés sur FFmpeg qui sondent une séquence numérotée n’en trouvaient jamais la fin et se rabattaient sur une seule image. Seules les images listées (`<plan>_NNNNNN.dng` sous le nombre d’images) existent désormais. Gyroflow ouvert depuis le plugin Resolve (« Open in Gyroflow ») lit tout le plan au lieu d’une image.
 

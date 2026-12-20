@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 import ImageIO
+import CoreImage
 import UniformTypeIdentifiers
 import MLV2ResolveCore
 
@@ -19,9 +20,7 @@ private actor PreviewLoader {
         }
         candidates.append(directory.appendingPathComponent("_PREVIEW.gif"))
         for url in candidates {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                       kCGImageSourceThumbnailMaxPixelSize: 960, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { continue }
+            guard let cg = url.pathExtension.lowercased() == "dng" ? rawThumbnail(url) : thumbnail(url) else { continue }
             let output = NSMutableData()
             guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else { continue }
             CGImageDestinationAddImage(destination, cg, nil)
@@ -33,6 +32,26 @@ private actor PreviewLoader {
         return nil
     }
     func discard(_ directory: URL) { cache.removeObject(forKey: directory as NSURL) }
+
+    private static let maxPixelSize: CGFloat = 960
+    private let context = CIContext(options: [.cacheIntermediates: false])
+
+    /// Develops the DNG at reduced size. ImageIO's thumbnail path garbles DNGs with a non-square DefaultScale
+    /// (1x3 anamorphic: 1600×2008 shown as 4800×2008), while Core Image's RAW filter applies it.
+    private func rawThumbnail(_ url: URL) -> CGImage? {
+        guard let filter = CIRAWFilter(imageURL: url) else { return nil }
+        let native = filter.nativeSize
+        guard native.width > 0, native.height > 0 else { return nil }
+        filter.scaleFactor = Float(min(1, Self.maxPixelSize / max(native.width, native.height)))
+        guard let image = filter.outputImage, !image.extent.isInfinite, !image.extent.isEmpty else { return nil }
+        return context.createCGImage(image, from: image.extent)
+    }
+
+    private func thumbnail(_ url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: Self.maxPixelSize, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)
+    }
 }
 
 struct ClipPreview: View {

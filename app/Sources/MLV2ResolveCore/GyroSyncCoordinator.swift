@@ -405,6 +405,9 @@ public final class GyroSyncCoordinator: ObservableObject {
             return
         }
         if Task.isCancelled { return }
+        let folderKey = AppState.key(ctx.chosenFolder)
+        let former = adoptRelocated(clip, chosenFolder: ctx.chosenFolder,
+                                    logNames: Set((logIndex[folderKey] ?? [:]).values.map { $0.log.url.lastPathComponent }))
         let dest = mlv.deletingLastPathComponent()
             .appendingPathComponent(GyroflowProject.fileName(clipDir: clipDir.lastPathComponent))
         let exists = FileManager.default.fileExists(atPath: dest.path)
@@ -431,16 +434,29 @@ public final class GyroSyncCoordinator: ObservableObject {
             states[clip] = .failed(String(localized: "Choose a lens for this shoot", bundle: L10n.bundle))
             return
         }
-        let folderKey = AppState.key(ctx.chosenFolder)
         let position = position(forClip: clip)
         let logEntries = Array((logIndex[folderKey] ?? [:]).values)
         let sourceFiles = ctx.shoot.clips.first(where: { $0.files.first == mlv })?.files ?? [mlv]
-        let signature = await Self.offMain {
-            Self.refusalSignature(files: sourceFiles, lens: lens, position: position,
-                                  squeezeFix: squeezeFix, logs: logEntries)
+        let root = AppState.key(ctx.chosenFolder)
+        let formerRoot = former.flatMap { Self.formerRoot(clip: clip, former: $0, root: root) }
+        let signatures = await Self.offMain {
+            let sign = { (version: String, path: @escaping (URL) -> String) in
+                Self.refusalSignature(version: version, files: sourceFiles, lens: lens, position: position,
+                                      squeezeFix: squeezeFix, logs: logEntries, path: path)
+            }
+            // Current (relative paths: survives moving the folder), then the 0.2.28 and earlier
+            // signatures with absolute paths, here and in the folder the clip was moved from.
+            var all = [sign("2") { SqueezeFix.relativeName(of: $0, in: URL(fileURLWithPath: root)) },
+                       sign("1") { $0.path }]
+            if let formerRoot {
+                all.append(sign("1") { formerRoot + String(AppState.key($0).dropFirst(root.count)) })
+            }
+            return all
         }
         guard !Task.isCancelled, contexts[AppState.key(ctx.shoot.folder)] != nil else { return }
-        if !force, let signature, let cached = cachedRefusal(clip, signature: signature) {
+        let signature = signatures[0]
+        if !force, let cached = cachedRefusal(clip, former: former, signatures: signatures.compactMap { $0 }) {
+            storeRefusal(clip, state: cached, signature: signature)
             states[clip] = cached
             return
         }
@@ -497,9 +513,12 @@ public final class GyroSyncCoordinator: ObservableObject {
     // MARK: Persistence
 
     /// Only deterministic refusals are cached; transient failures and cancellations are retried.
-    private func cachedRefusal(_ clip: String, signature: String) -> ClipGyroState? {
-        guard let entry = defaults.dictionary(forKey: Key.refusals)?[clip] as? [String: String],
-              entry["signature"] == signature else { return nil }
+    /// The clip's refusal, else the one stored under its former path (`adoptRelocated`), when its signature is one of
+    /// `signatures`.
+    private func cachedRefusal(_ clip: String, former: String?, signatures: [String]) -> ClipGyroState? {
+        let entries = defaults.dictionary(forKey: Key.refusals) ?? [:]
+        guard let entry = (entries[clip] ?? former.flatMap { entries[$0] }) as? [String: String],
+              let signature = entry["signature"], signatures.contains(signature) else { return nil }
         switch entry["state"] {
         case "noLog": return .noLog
         case "notEnoughMotion": return .notEnoughMotion
@@ -523,9 +542,11 @@ public final class GyroSyncCoordinator: ObservableObject {
     }
 
     /// Size/date checks avoid reading RAW data; all split MLV segments and candidate logs participate.
-    nonisolated private static func refusalSignature(files: [URL], lens: Lens, position: MountingPosition,
-                                                      squeezeFix: Int?, logs: [LogIndexEntry]) -> String? {
-        var components: [String] = ["1", position.rawValue, String(squeezeFix ?? 0)]
+    /// `path` names files in it: version 2 uses paths relative to the chosen folder, version 1 absolute ones.
+    nonisolated private static func refusalSignature(version: String, files: [URL], lens: Lens, position: MountingPosition,
+                                                      squeezeFix: Int?, logs: [LogIndexEntry],
+                                                      path: (URL) -> String) -> String? {
+        var components: [String] = [version, position.rawValue, String(squeezeFix ?? 0)]
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let lensData = try? encoder.encode(lens) else { return nil }
@@ -534,14 +555,59 @@ public final class GyroSyncCoordinator: ObservableObject {
             // URL resource values may be cached on a reused Shoot; always stat a fresh URL.
             guard let attrs = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
                   let size = attrs.fileSize, let date = attrs.contentModificationDate else { return nil }
-            components += [file.path, String(size), String(date.timeIntervalSince1970)]
+            components += [path(file), String(size), String(date.timeIntervalSince1970)]
         }
         for entry in logs.sorted(by: { $0.log.url.path < $1.log.url.path }) {
             guard let date = entry.modified, entry.size >= 0 else { return nil }
-            components += [entry.log.url.path, String(entry.size), String(date.timeIntervalSince1970)]
+            components += [path(entry.log.url), String(entry.size), String(date.timeIntervalSince1970)]
         }
         guard let data = try? encoder.encode(components) else { return nil }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// A shoot moved or copied elsewhere (another folder, disk or Mac) keeps its clips' results and settings
+    /// under their former paths. When the clip has none under its own path, copies them from a former path that
+    /// no longer exists and ends with the same MLV file name (the same path below the chosen folder first).
+    /// A recorded `.gyroflow` is only taken over when its gyro log is among the chosen folder's logs.
+    /// Returns the former path whose refusal may apply (checked later against its signature).
+    private func adoptRelocated(_ clip: String, chosenFolder: URL, logNames: Set<String>) -> String? {
+        let relative = "/" + SqueezeFix.relativeName(of: URL(fileURLWithPath: clip), in: chosenFolder)
+        let name = (clip as NSString).lastPathComponent
+        func former<C: Collection<String>>(in keys: C, where accept: (String) -> Bool = { _ in true }) -> String? {
+            keys.filter {
+                $0 != clip && ($0 as NSString).lastPathComponent == name
+                    && !FileManager.default.fileExists(atPath: $0) && accept($0)
+            }.min { a, b in
+                let ra = a.hasSuffix(relative), rb = b.hasSuffix(relative)
+                return ra != rb ? ra : a < b
+            }
+        }
+        let w = written
+        if !w.contains(clip) {
+            var m = defaults.dictionary(forKey: Key.meta) ?? [:]
+            let old = former(in: w) { old in
+                ((m[old] as? [String: Any])?["log"] as? String).map(logNames.contains) ?? false
+            }
+            if let old {
+                m[clip] = m[old]
+                defaults.set(m, forKey: Key.meta)
+                defaults.set(w.union([clip]).sorted(), forKey: Key.written)
+            }
+        }
+        for key in [Key.clipLens, Key.clipPosition] where dict(key)[clip] == nil {
+            let d = dict(key)
+            if let old = former(in: d.keys), let value = d[old] { setEntry(key, clip, value) }
+        }
+        let refusals = defaults.dictionary(forKey: Key.refusals) ?? [:]
+        return refusals[clip] == nil ? former(in: refusals.keys) : nil
+    }
+
+    /// The folder a moved clip was in, matching `root` (the chosen folder): `former` minus the clip's path below `root`.
+    nonisolated static func formerRoot(clip: String, former: String, root: String) -> String? {
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        guard clip.hasPrefix(prefix) else { return nil }
+        let relative = "/" + clip.dropFirst(prefix.count)
+        return former.hasSuffix(relative) ? String(former.dropLast(relative.count)) : nil
     }
 
     private var written: Set<String> { Set(defaults.stringArray(forKey: Key.written) ?? []) }

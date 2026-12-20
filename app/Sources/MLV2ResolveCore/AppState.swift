@@ -541,7 +541,7 @@ public final class AppState: ObservableObject {
     /// `standardizedFileURL` drops a leading `/private` only while the path
     /// exists, so strip it explicitly: the key must not change when a folder
     /// disappears (unplugged disk, deleted folder).
-    static func key(_ url: URL) -> String {
+    nonisolated static func key(_ url: URL) -> String {
         var p = url.standardizedFileURL.path
         for d in ["/var/", "/tmp/", "/etc/"] where p.hasPrefix("/private" + d) { p.removeFirst("/private".count) }
         return p

@@ -239,6 +239,48 @@ final class GyroSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(calls, 5, "Changed lens must invalidate the refusal")
     }
 
+    func testMovedFolderKeepsOwnershipRefusalsAndClipSettings() async throws {
+        let a = try makeClip("A001", atSecond: 10)
+        let b = try makeClip("B001", atSecond: 20)
+        try makeLog("t1", atSecond: 0)
+        let gate = MotionGate()
+        let refusing = coordinator(gate: gate, solver: { _, _, _, _ in throw SyncRefusal.notEnoughMotion })
+        let lens = withLens(refusing)
+        await refusing.shootMounted(shoot([b.clip]), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(refusing.states[b.key], .notEnoughMotion)
+        refusing.shootUnmounted(shoot([b.clip]))
+        let c = coordinator(gate: gate)
+        c.setPosition(.bottom, forClip: a.key)
+        await c.shootMounted(shoot([a.clip]), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(c.states[a.key], .synced(r2: 0.9, log: "t1_mix.bin", offsetMs: -10_000))
+        c.shootUnmounted(shoot([a.clip]))
+        let before = await gate.calls
+
+        // The whole folder moves (another disk, a renamed folder): every stored path is stale.
+        let moved = tmp.appendingPathComponent("elsewhere/rushes renamed", isDirectory: true)
+        try FileManager.default.createDirectory(at: moved.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: chosen, to: moved)
+        let day1 = moved.appendingPathComponent("Day1", isDirectory: true)
+        let clips = [a.clip, b.clip].map {
+            Clip(name: $0.name, files: [day1.appendingPathComponent($0.files[0].lastPathComponent)], bytes: $0.bytes)
+        }
+        let newA = AppState.key(clips[0].files[0]), newB = AppState.key(clips[1].files[0])
+        let c2 = coordinator(gate: gate)
+        c2.setDefaultLens(lens, forShoot: AppState.key(day1))
+        let movedShoot = Shoot(name: "Day1", folder: day1, volumeName: "", clips: clips)
+        await c2.shootMounted(movedShoot, mountPoint: mountPoint, chosenFolder: moved)
+        XCTAssertEqual(c2.states[newA], .synced(r2: 0.9, log: "t1_mix.bin", offsetMs: -10_000),
+                       "A .gyroflow written before the move is still mlv2Resolve's")
+        XCTAssertFalse(c2.hasForeignGyroflow(clip: newA))
+        XCTAssertEqual(c2.ownPosition(forClip: newA), .bottom)
+        switch c2.states[newB] {
+        case .notEnoughMotion, .approximate: break
+        default: XCTFail("Refusal from before the move must be reused, got \(String(describing: c2.states[newB]))")
+        }
+        let after = await gate.calls
+        XCTAssertEqual(after, before, "Moving the folder must not repeat motion analysis")
+    }
+
     func testPartialShootReusesSuccessAndAmbiguityButProcessesNewClip() async throws {
         let a = try makeClip("A001", atSecond: 10)
         let b = try makeClip("B001", atSecond: 20)

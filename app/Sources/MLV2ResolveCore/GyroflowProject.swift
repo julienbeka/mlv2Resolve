@@ -52,15 +52,16 @@ public enum GyroflowProject {
     /// - Throws: `GyroflowProjectError`.
     /// - Parameter offsetMs: the Gyroflow offset, i.e. **minus** `SyncResult.lagMs` (negative when the log
     ///   starts before the clip; M24-1845: lag 4192 -> offset -4192).
+    /// `videoDir` is where Gyroflow reads the frames (default `clipDir`): see `GyroflowFrameLinks`.
     public static func make(clipDir: URL, timing: ClipTiming, log: URL, offsetMs: Double,
-                            calibration: [String: Any], position: MountingPosition) throws -> Data {
+                            calibration: [String: Any], position: MountingPosition, videoDir: URL? = nil) throws -> Data {
         guard timing.fps.isFinite, timing.fps > 0, timing.frames > 0 else { throw GyroflowProjectError.invalidTiming }
         let durationMs = Double(timing.frames) / timing.fps * 1000
         let name = clipDir.lastPathComponent
         let w = timing.width, h = timing.height
         var p = try template()
 
-        p["videofile"] = fileURL(clipDir.appendingPathComponent("\(name)_%06d.dng").path)
+        p["videofile"] = fileURL((videoDir ?? clipDir).appendingPathComponent("\(name)_%06d.dng").path)
         p["date"] = isoDate()
         p["image_sequence_fps"] = num(timing.fps)
         p["image_sequence_start"] = 0

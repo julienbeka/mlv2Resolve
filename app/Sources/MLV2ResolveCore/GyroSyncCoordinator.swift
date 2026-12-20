@@ -353,23 +353,24 @@ public final class GyroSyncCoordinator: ObservableObject {
             guard states[clip] == .ambiguous || states[clip] == .notEnoughMotion,
                   let mlv = ctx.shoot.clips.first(where: { $0.files.first.map(AppState.key) == clip })?.files.first
             else { continue }
-            await placeApproximately(clip: clip, mlv: mlv, ctx: ctx,
+            await placeApproximately(clip: clip, mlv: mlv, ctx: ctx, force: force.contains(clip),
                                      squeezeFix: ctx.squeezeFixes[SqueezeFix.relativeName(of: mlv, in: ctx.shoot.folder)])
         }
     }
 
     /// Writes a clock-placed `.gyroflow` for a refused clip when synced clips of the folder give the clock offset.
-    private func placeApproximately(clip: String, mlv: URL, ctx: Context, squeezeFix: Int?) async {
+    /// `force` (explicit regeneration) replaces an existing file, after a backup.
+    private func placeApproximately(clip: String, mlv: URL, ctx: Context, force: Bool, squeezeFix: Int?) async {
         let folderKey = AppState.key(ctx.chosenFolder)
         guard let skew = await knownSkew(folderKey: folderKey, ctx: ctx), let lens = lens(forClip: clip) else { return }
         let resolver = clipDirResolver, mountPoint = ctx.mountPoint
         guard let clipDir = await Self.offMain({ resolver(mountPoint, mlv) }) else { return }
         let dest = mlv.deletingLastPathComponent()
             .appendingPathComponent(GyroflowProject.fileName(clipDir: clipDir.lastPathComponent))
-        // Never replace a file: a refused clip has none unless someone saved one meanwhile.
-        guard !FileManager.default.fileExists(atPath: dest.path) else { return }
+        // Never replace a file unasked: a refused clip has none unless someone saved one meanwhile.
+        guard force || !FileManager.default.fileExists(atPath: dest.path) else { return }
         let logs = (logIndex[folderKey] ?? [:]).values.map(\.log).sorted { $0.url.path < $1.url.path }
-        let job = Job(mlv: mlv, squeezeFix: squeezeFix, clipDir: clipDir, dest: dest, force: false, lens: lens,
+        let job = Job(mlv: mlv, squeezeFix: squeezeFix, clipDir: clipDir, dest: dest, force: force, lens: lens,
                       position: position(forClip: clip), logs: logs, decodedLogs: decodedLogs, skew: skew,
                       backupDir: backupsRoot.appendingPathComponent(MountPaths.sanitize(ctx.shoot.name), isDirectory: true),
                       motionRunner: motionRunner, fullMotionRunner: fullMotionRunner, solver: solver)
@@ -796,7 +797,8 @@ private struct Job: Sendable {
         let prepared: GyroLogExcerpt.Prepared
         do {
             let data = try GyroflowProject.make(clipDir: clipDir, timing: timing, log: logURL, offsetMs: offsetMs,
-                                              calibration: calibration, position: position)
+                                              calibration: calibration, position: position,
+                                              videoDir: GyroflowFrameLinks.directory(destination: dest, clipDir: clipDir))
             prepared = try GyroLogExcerpt.prepare(data, destination: dest)
         } catch {
             if Task.isCancelled || error is CancellationError { return pending }
@@ -811,6 +813,7 @@ private struct Job: Sendable {
         if Task.isCancelled { return pending }
         do {
             try prepared.persistLog()
+            try GyroflowFrameLinks.create(destination: dest, clipDir: clipDir, frames: timing.frames)
             try Task.checkCancellation()
             try GyroflowProject.write(prepared.projectData, to: dest)
         } catch {

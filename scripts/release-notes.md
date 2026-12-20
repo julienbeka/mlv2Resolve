@@ -2,6 +2,10 @@
 
 ### Changes in @VERSION@
 
+- **Regenerate on refused clips:** Regenerate on a clip whose sync is refused (uncertain match or not enough motion) now rewrites its .gyroflow at the clock position, after backing up the current file, instead of leaving the old file in place.
+
+- **Gyroflow playback of DNG sequences:** Gyroflow’s player only found the first frame of a DNG sequence read directly on the MLVFS mount (shown as 1/1 at 25 fps, no seeking). New .gyroflow projects now point to a folder of symbolic links to the clip’s frames, `.mlv2resolve-gyro/frames/<clip>/` next to the project, through which Gyroflow reads the whole sequence at the clip’s frame rate. The shoot must still be mounted. Existing projects keep their video path; regenerate them to use the link folder.
+
 - **Approximate gyro sync for refused clips:** when a clip has too little usable motion (uncertain match or not enough motion) but other clips of the folder are synced, its .gyroflow is now written at the position given by the camera/A1 clock offset learned on those clips, and the clip shows “Approximate sync (clock)”. The offset is rebuilt from earlier syncs after a remount. Only a log covering the whole clip is used, an existing file is never replaced, and the sync should be refined in Gyroflow.
 
 - **Default slow-motion timeline:** when most clips are high frame rate (48 fps), the proposed timeline rate is the delivery rate they divide into (24 fps; 47.952 → 23.976; 50 → 25) instead of 48 fps, so they play as slow motion. Applies to the Create Project dialog and to Automatic in Settings.
@@ -58,6 +62,10 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 ## Français
 
 ### Nouveautés de @VERSION@
+
+- **Régénérer un plan refusé :** « Regenerate » sur un plan dont la synchro est refusée (correspondance incertaine ou mouvement insuffisant) réécrit désormais son .gyroflow à la position donnée par l’horloge, après sauvegarde du fichier actuel, au lieu de laisser l’ancien fichier en place.
+
+- **Lecture des séquences DNG dans Gyroflow :** le lecteur de Gyroflow ne trouvait que la première image d’une séquence DNG lue directement sur le montage MLVFS (affichée 1/1 à 25 fps, tête de lecture bloquée). Les nouveaux projets .gyroflow pointent désormais vers un dossier de liens symboliques vers les images du plan, `.mlv2resolve-gyro/frames/<plan>/` à côté du projet, par lequel Gyroflow lit toute la séquence à la cadence du plan. Le tournage doit rester monté. Les projets existants gardent leur chemin vidéo ; régénérez-les pour utiliser le dossier de liens.
 
 - **Synchro gyro approximative pour les plans refusés :** quand un plan a trop peu de mouvement exploitable (correspondance incertaine ou mouvement insuffisant) mais que d’autres plans du dossier sont synchronisés, son .gyroflow est désormais écrit à la position donnée par le décalage d’horloge boîtier/A1 appris sur ces plans, avec l’état « Synchro approximative (horloge) ». Le décalage est reconstruit à partir des synchros précédentes après un remontage. Seul un journal couvrant tout le plan est utilisé, aucun fichier existant n’est remplacé, et la synchro est à affiner dans Gyroflow.
 

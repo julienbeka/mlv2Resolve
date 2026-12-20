@@ -276,7 +276,10 @@ final class GyroSyncCoordinatorTests: XCTestCase {
         let excerptURL = try XCTUnwrap(URL(string: try XCTUnwrap(src["filepath"] as? String)))
         XCTAssertTrue(excerptURL.path.contains("/.mlv2resolve-gyro/"))
         XCTAssertEqual(try A1Log.read(excerptURL).gyro.count, 30_000)
-        XCTAssertTrue((p["videofile"] as? String ?? "").contains("mounts/Day1/\(dir)/"))
+        let video = try XCTUnwrap(URL(string: try XCTUnwrap(p["videofile"] as? String)))
+        XCTAssertTrue(video.path.hasSuffix("/.mlv2resolve-gyro/frames/\(dir)/\(dir)_%06d.dng"), video.path)
+        let firstLink = video.deletingLastPathComponent().appendingPathComponent("\(dir)_000000.dng").path
+        XCTAssertTrue(try FileManager.default.destinationOfSymbolicLink(atPath: firstLink).contains("mounts/Day1/\(dir)/"))
         XCTAssertEqual(defaults.stringArray(forKey: "gyroWritten"), [key])
 
         // Remount: restored from the stored metadata, nothing recomputed.
@@ -660,6 +663,15 @@ final class GyroSyncCoordinatorTests: XCTestCase {
         c.shootUnmounted(shoot([a, b]))
         await c.shootMounted(shoot([a, b]), mountPoint: mountPoint, chosenFolder: chosen)
         XCTAssertEqual(c.states[keyB], .approximate(log: "t1_mix.bin", offsetMs: -40_500))
+
+        // Explicit regeneration of the refused clip rewrites its file (after a backup) at the clock position.
+        try Data("old".utf8).write(to: gyroflow(dirB))
+        await c.regenerate(clip: keyB)
+        XCTAssertEqual(c.states[keyB], .approximate(log: "t1_mix.bin", offsetMs: -40_500))
+        XCTAssertNotNil(try? json(gyroflow(dirB)))
+        let saved = try FileManager.default.contentsOfDirectory(at: backups.appendingPathComponent("Day1"),
+                                                                includingPropertiesForKeys: nil)
+        XCTAssertEqual(saved.count, 1)
     }
 
     func testClockOffsetIsRebuiltFromEarlierSyncedClips() async throws {

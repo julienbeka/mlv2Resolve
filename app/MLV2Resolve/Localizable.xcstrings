@@ -2776,23 +2776,6 @@
         }
       }
     },
-    "Automatic uses the most common frame rate among the mounted shots. A chosen frame rate applies to new timelines only.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatic uses the most common frame rate among the mounted shots. A chosen frame rate applies to new timelines only."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Automatique utilise la cadence la plus fréquente parmi les rushs montés. Une cadence choisie s’applique uniquement aux nouvelles timelines."
-          }
-        }
-      }
-    },
     "Footage": {
       "localizations": {
         "fr": {
@@ -3035,23 +3018,6 @@
         }
       }
     },
-    "Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output has the Kubik LUT; the Kodak model’s Cineon CST is kept but disabled.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output has the Kubik LUT; the Kodak model’s Cineon CST is kept but disabled."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kubik KINO, LUT gratuite de KOLOR inspirée du film de tirage Kodak 2383, lit directement DaVinci Wide Gamut / Intermediate. La LUT 2383 de Resolve exige d’abord une conversion en log Cineon et écrête les hautes lumières saturées ; la transformation d’affichage de Kubik les compresse, si bien que les lumières vives et la peau gardent leur couleur. La sortie du groupe reçoit la LUT Kubik ; le CST Cineon du modèle Kodak est conservé mais désactivé."
-          }
-        }
-      }
-    },
     "Download Kubik LUTs and read how the KINO look works": {
       "extractionState": "manual",
       "localizations": {
@@ -3082,6 +3048,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "LUT Kubik introuvables dans le dossier LUT de Resolve. Installez-les avant de créer un projet."
+          }
+        }
+      }
+    },
+    "Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output is a single node with the Kubik LUT.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output is a single node with the Kubik LUT."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kubik KINO, LUT gratuite de KOLOR inspirée du film de tirage Kodak 2383, lit directement DaVinci Wide Gamut / Intermediate. La LUT 2383 de Resolve exige d’abord une conversion en log Cineon et écrête les hautes lumières saturées ; la transformation d’affichage de Kubik les compresse, si bien que les lumières vives et la peau gardent leur couleur. La sortie du groupe est un seul nœud portant la LUT Kubik."
+          }
+        }
+      }
+    },
+    "Automatic uses the most common frame rate among the mounted shots; a high frame rate majority (48 fps) uses 24 fps so it plays in slow motion. A chosen frame rate applies to new timelines only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic uses the most common frame rate among the mounted shots; a high frame rate majority (48 fps) uses 24 fps so it plays in slow motion. A chosen frame rate applies to new timelines only."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatique utilise la cadence la plus fréquente parmi les plans montés ; si la majorité est à haute cadence (48 fps), la timeline passe à 24 fps pour les lire au ralenti. Une cadence choisie ne s’applique qu’aux nouvelles timelines."
+          }
+        }
+      }
+    },
+    "Approximate sync (clock)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approximate sync (clock)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchro approximative (horloge)"
+          }
+        }
+      }
+    },
+    "Too little usable motion to match this clip, so it was placed in %@ from the camera clock offset learned on the synced clips (offset %@ ms). It can be off by several hundred milliseconds: refine the sync in Gyroflow before relying on the stabilization.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too little usable motion to match this clip, so it was placed in %@ from the camera clock offset learned on the synced clips (offset %@ ms). It can be off by several hundred milliseconds: refine the sync in Gyroflow before relying on the stabilization."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop peu de mouvement exploitable pour synchroniser ce plan : il a été placé dans %@ d’après le décalage d’horloge appris sur les plans synchronisés (décalage %@ ms). L’écart peut atteindre plusieurs centaines de millisecondes : affinez la synchro dans Gyroflow avant de vous fier à la stabilisation."
           }
         }
       }

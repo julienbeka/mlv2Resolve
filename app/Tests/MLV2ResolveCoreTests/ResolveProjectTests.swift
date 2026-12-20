@@ -118,7 +118,7 @@ final class ResolveProjectTests: XCTestCase {
 
     func testFrameRateChoiceSuggestsMajorityAndOffersSlowMotionTargets() {
         let choice = RP.frameRateChoice(detected: [48, 48.0004, 25, 47.9996, 36])
-        XCTAssertEqual(choice.suggested, 48)
+        XCTAssertEqual(choice.suggested, 24, "a 48 fps majority defaults to a 24 fps slow-motion timeline")
         XCTAssertEqual(choice.options, [23.976, 24, 25, 36, 48])
         XCTAssertEqual(choice.highSpeedRates, [36, 48])
         let regular = RP.frameRateChoice(detected: [25, 24, 24])
@@ -126,6 +126,16 @@ final class ResolveProjectTests: XCTestCase {
         XCTAssertEqual(regular.options, [23.976, 24, 25])
         XCTAssertTrue(regular.highSpeedRates.isEmpty)
         XCTAssertEqual(RP.frameRateChoice(detected: []).suggested, 25)
+    }
+
+    func testHighSpeedMajorityDefaultsToMatchingDeliveryRate() {
+        XCTAssertEqual(RP.defaultTimelineRate(forMajority: 48.001), 24)
+        XCTAssertEqual(RP.defaultTimelineRate(forMajority: 47.952), 23.976)
+        XCTAssertEqual(RP.defaultTimelineRate(forMajority: 50), 25)
+        XCTAssertEqual(RP.defaultTimelineRate(forMajority: 36), 24)
+        XCTAssertEqual(RP.defaultTimelineRate(forMajority: 25), 25)
+        XCTAssertEqual(RP.defaultTimelineRate(forMajority: 30), 30)
+        XCTAssertEqual(RP.format([clip("a", fps: 48.001), clip("b", fps: 48.001), clip("c", fps: 25)])?.fps, 24)
     }
 
     func testHighSpeedThresholdLeavesNearCadencesAtRealTime() {
@@ -797,18 +807,18 @@ extension ResolveProjectTests {
         }
     }
 
-    func testKubikCreationDisablesCineonCSTAndBindsKinoLUT() async throws {
+    func testKubikCreationUsesOneGroupPostNodeWithKinoLUT() async throws {
         try XCTSkipUnless(ResolveDesqueeze.fuscriptURL() != nil)
         let setup = """
         local p=resolve:GetProjectManager():CreateProject('20261025')
         currentName=nil
         nodeState={}
-        colorGroupFixture.GetPostClipNodeGraph=function() return {GetNumNodes=function() return 2 end,
+        colorGroupFixture.GetPostClipNodeGraph=function() return {GetNumNodes=function() return 1 end,
           SetNodeEnabled=function(self,n,on) nodeState[n]=on; return true end,
-          SetLUT=function(self,n,path) assert(n==2 and path=='Kubik/KUBIK KINO_DaVinci Intermediate - DWG_to_Rec709_33x.cube'); selectedLUT=path; return true end,
+          SetLUT=function(self,n,path) assert(n==1 and path=='Kubik/KUBIK KINO_DaVinci Intermediate - DWG_to_Rec709_33x.cube'); selectedLUT=path; return true end,
           GetLUT=function() return selectedLUT end} end
         """
-        let out = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + setup + "\n" + RP.script(shoots:[.init(name:"20261025",media:[clip("a")])], includeAllShots:false, colorManagement:.kubikKino) + "\nassert(nodeState[1]==false and nodeState[2]==true and selectedLUT); print('KUBIK_NODES_VERIFIED')")
+        let out = try await ResolveDesqueeze.fuscriptRunner()(fixture + "\n" + setup + "\n" + RP.script(shoots:[.init(name:"20261025",media:[clip("a")])], includeAllShots:false, colorManagement:.kubikKino) + "\nassert(nodeState[1]==true and nodeState[2]==nil and selectedLUT); print('KUBIK_NODES_VERIFIED')")
         XCTAssertFalse(out.contains("ERROR"),out)
         XCTAssertTrue(out.contains("KUBIK_NODES_VERIFIED"), out)
     }

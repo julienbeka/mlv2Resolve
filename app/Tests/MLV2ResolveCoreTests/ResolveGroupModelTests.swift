@@ -91,6 +91,11 @@ final class ResolveGroupModelTests: XCTestCase {
                 while path.insert(cursor).inserted, let next = links[cursor] { cursor = next }
                 XCTAssertEqual(cursor, endpoints[1], "serial chain must reach the output")
                 XCTAssertEqual(path, ids, "every processing node must be on the input/output path")
+                if kind == "post" && mode == .kubikKino {
+                    // One empty node: the Kubik LUT is bound by the script and reads DWG / Intermediate directly.
+                    XCTAssertNil(parameters(try get(nodes[0],10).data), "Kubik output must have no CST")
+                    continue
+                }
                 let p = try XCTUnwrap(parameters(get(nodes[0],10).data))
                 if kind == "pre" {
                     XCTAssertEqual(p["inputColorSpace"], "P3D60_COLORSPACE"); XCTAssertEqual(p["inputGamma"], "LINEAR_GAMMA")
@@ -99,8 +104,7 @@ final class ResolveGroupModelTests: XCTestCase {
                 } else {
                     XCTAssertEqual(p["inputColorSpace"], "DWG_COLORSPACE"); XCTAssertEqual(p["inputGamma"], "DAV_INTER_OETF_GAMMA")
                     XCTAssertEqual(p["outputColorSpace"], "REC709_COLORSPACE")
-                    // Kubik reuses the Kodak model; its Cineon CST is disabled by the script.
-                    let filmModel = mode != .conversionRec709A
+                    let filmModel = mode == .kodak2383
                     XCTAssertEqual(p["outputGamma"], filmModel ? "CINEON_GAMMA" : "REC709_APPLE_GAMMA")
                     XCTAssertEqual(p["tmType"], filmModel ? "TM_NONE" : "TM_DRT_V2")
                     if filmModel {

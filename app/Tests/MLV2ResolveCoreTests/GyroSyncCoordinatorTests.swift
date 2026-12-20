@@ -251,7 +251,8 @@ final class GyroSyncCoordinatorTests: XCTestCase {
         c.shootUnmounted(shoot([a.clip]))
         let c2 = coordinator(gate: gate)
         await c2.shootMounted(shoot([a.clip, b.clip]), mountPoint: mountPoint, chosenFolder: chosen)
-        XCTAssertEqual(c2.states[a.key], .ambiguous)
+        // The cached refusal is reused; B's sync then gives the clock offset that places A approximately.
+        if case .approximate = c2.states[a.key] {} else { XCTFail("Refused clip must be placed from the clock offset") }
         if case .synced = c2.states[b.key] {} else { XCTFail("New clip must be processed") }
         let calls = await gate.calls
         XCTAssertEqual(calls, 2)
@@ -640,6 +641,54 @@ final class GyroSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.states[keyB], .synced(r2: 0.9, log: "t1_mix.bin", offsetMs: -40_500))
     }
 
+    func testRefusedClipIsPlacedFromLearnedClockOffset() async throws {
+        let (a, _, _) = try makeClip("A001", atSecond: 10)
+        let (b, keyB, dirB) = try makeClip("A002", atSecond: 40)
+        try makeLog("t1", atSecond: 0, seconds: 120)
+        let calls = CallCounter()
+        // A syncs (A1 clock 0.5 s ahead of the camera); every later solve is ambiguous.
+        let c = coordinator(solver: { _, _, _, _ in
+            if calls.next() == 0 { return SyncResult(lagMs: 10_500, r2: 0.9, secondPeak: 0.1, map: []) }
+            throw SyncRefusal.ambiguous(r2: 0.26, second: 0.23)
+        })
+        _ = withLens(c)
+        await c.shootMounted(shoot([a, b]), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(c.states[keyB], .approximate(log: "t1_mix.bin", offsetMs: -40_500))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: gyroflow(dirB).path))
+
+        // Remount: the written file is ours and its approximate state is restored, not re-analysed.
+        c.shootUnmounted(shoot([a, b]))
+        await c.shootMounted(shoot([a, b]), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(c.states[keyB], .approximate(log: "t1_mix.bin", offsetMs: -40_500))
+    }
+
+    func testClockOffsetIsRebuiltFromEarlierSyncedClips() async throws {
+        let (a, keyA, _) = try makeClip("A001", atSecond: 10)
+        try makeLog("t1", atSecond: 0, seconds: 120)
+        let first = coordinator(solver: { _, _, _, _ in SyncResult(lagMs: 10_500, r2: 0.9, secondPeak: 0.1, map: []) })
+        _ = withLens(first)
+        await first.shootMounted(shoot([a]), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(first.states[keyA], .synced(r2: 0.9, log: "t1_mix.bin", offsetMs: -10_500))
+        first.shootUnmounted(shoot([a]))
+
+        // New session: A is not re-solved, so the offset must come from its recorded sync.
+        let (b, keyB, _) = try makeClip("A002", atSecond: 40)
+        let c = coordinator(solver: { _, _, _, _ in throw SyncRefusal.notEnoughMotion })
+        _ = withLens(c)
+        await c.shootMounted(shoot([a, b]), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(c.states[keyB], .approximate(log: "t1_mix.bin", offsetMs: -40_500))
+    }
+
+    func testNoClockOffsetKeepsRefusal() async throws {
+        let (b, keyB, dirB) = try makeClip("A002", atSecond: 40)
+        try makeLog("t1", atSecond: 0, seconds: 120)
+        let c = coordinator(solver: { _, _, _, _ in throw SyncRefusal.ambiguous(r2: 0.26, second: 0.23) })
+        _ = withLens(c)
+        await c.shootMounted(shoot([b]), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(c.states[keyB], .ambiguous)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: gyroflow(dirB).path))
+    }
+
     func testMotionCSVParsing() {
         let s = GyroSyncCoordinator.parseCSV("frame,dx,dy,peak\n1,2.500,-1.000,0.9000\n2,0.000,0.250,0.1000\n")
         XCTAssertEqual(s.map(\.frame), [1, 2])
@@ -862,3 +911,10 @@ final class GyroSyncCoordinatorTests: XCTestCase {
                        "A001MLV_1_2026-10-24_0001_C0000")
     }
 }
+
+private final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func next() -> Int { lock.lock(); defer { count += 1; lock.unlock() }; return count }
+}
+

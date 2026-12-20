@@ -2,7 +2,15 @@
 
 ### Changes in @VERSION@
 
-- **Kubik KINO color management:** new Settings option next to Kodak 2383. The group output uses KOLOR’s free Kubik KINO LUT (inspired by Kodak 2383 print film), which reads DaVinci Wide Gamut / Intermediate directly and compresses saturated highlights instead of clipping them. The Kodak model is reused with its Cineon CST disabled. Settings links to the download page (https://kolor.company/kubik-luts-for-final-cut-pro-and-davinci-resolve/) and warns when the LUTs are missing; project creation stops before Resolve if they are not installed.
+- **Approximate gyro sync for refused clips:** when a clip has too little usable motion (uncertain match or not enough motion) but other clips of the folder are synced, its .gyroflow is now written at the position given by the camera/A1 clock offset learned on those clips, and the clip shows “Approximate sync (clock)”. The offset is rebuilt from earlier syncs after a remount. Only a log covering the whole clip is used, an existing file is never replaced, and the sync should be refined in Gyroflow.
+
+- **Default slow-motion timeline:** when most clips are high frame rate (48 fps), the proposed timeline rate is the delivery rate they divide into (24 fps; 47.952 → 23.976; 50 → 25) instead of 48 fps, so they play as slow motion. Applies to the Create Project dialog and to Automatic in Settings.
+
+- **CinemaDNG pre tone curve:** new projects disable Camera Raw’s Apply Pre Tone Curve. The DNGs are decoded as P3 D60 / Linear and the input CST expects scene-linear data; the pre tone curve bent that data before the CST, shifting contrast and skin tones (it is what made Apply Inverse OOTF look closer). Existing projects keep their setting.
+
+- **Kubik KINO group output:** the Group Post Clip graph is now a single node carrying the Kubik KINO LUT, from a dedicated model. The disabled Cineon CST inherited from the Kodak model is gone.
+
+- **Kubik KINO color management:** new Settings option next to Kodak 2383. The group output uses KOLOR’s free Kubik KINO LUT (inspired by Kodak 2383 print film), which reads DaVinci Wide Gamut / Intermediate directly and compresses saturated highlights instead of clipping them. Settings links to the download page (https://kolor.company/kubik-luts-for-final-cut-pro-and-davinci-resolve/) and warns when the LUTs are missing; project creation stops before Resolve if they are not installed.
 
 - **Timeline frame rate and slow motion:** the Create Project dialog now offers the timeline frame rate, preselecting the most frequent cadence among the mounted clips (with its clip count) and always offering 23.976, 24 and 25 fps. When 36 or 48 fps clips are detected, an option (on by default, also in Settings) conforms clips at least 1.4× the timeline rate to that rate in Resolve before audio sync and timeline use, so every frame plays as slow motion. Each conformed clip is reported; a refusal keeps the clip at its source rate and is reported too. Near cadences (25 → 24, 30 → 24) stay at real-time speed.
 
@@ -51,7 +59,15 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 
 ### Nouveautés de @VERSION@
 
-- **Gestion des couleurs Kubik KINO :** nouvelle option des Réglages à côté de Kodak 2383. La sortie du groupe utilise la LUT gratuite Kubik KINO de KOLOR (inspirée du film de tirage Kodak 2383), qui lit directement DaVinci Wide Gamut / Intermediate et compresse les hautes lumières saturées au lieu de les écrêter. Le modèle Kodak est réutilisé avec son CST Cineon désactivé. Les Réglages renvoient vers la page de téléchargement (https://kolor.company/kubik-luts-for-final-cut-pro-and-davinci-resolve/) et signalent l’absence des LUT ; la création de projet s’arrête avant Resolve si elles ne sont pas installées.
+- **Synchro gyro approximative pour les plans refusés :** quand un plan a trop peu de mouvement exploitable (correspondance incertaine ou mouvement insuffisant) mais que d’autres plans du dossier sont synchronisés, son .gyroflow est désormais écrit à la position donnée par le décalage d’horloge boîtier/A1 appris sur ces plans, avec l’état « Synchro approximative (horloge) ». Le décalage est reconstruit à partir des synchros précédentes après un remontage. Seul un journal couvrant tout le plan est utilisé, aucun fichier existant n’est remplacé, et la synchro est à affiner dans Gyroflow.
+
+- **Timeline au ralenti par défaut :** si la majorité des plans est à haute cadence (48 fps), la cadence proposée est la cadence de diffusion correspondante (24 fps ; 47,952 → 23,976 ; 50 → 25) au lieu de 48 fps, pour une lecture au ralenti. S’applique à la modale Créer projet et au mode Automatique des Réglages.
+
+- **Courbe de pré-tonalité CinemaDNG :** les nouveaux projets désactivent Apply Pre Tone Curve dans Camera Raw. Les DNG sont décodés en P3 D60 / Linear et le CST d’entrée attend une image linéaire scène ; la courbe déformait cette image avant le CST, modifiant contraste et carnations (c’est ce qui rendait Apply Inverse OOTF plus juste). Les projets existants gardent leur réglage.
+
+- **Sortie de groupe Kubik KINO :** le graphe Group Post Clip n’a plus qu’un seul nœud portant la LUT Kubik KINO, issu d’un modèle dédié. Le CST Cineon désactivé hérité du modèle Kodak disparaît.
+
+- **Gestion des couleurs Kubik KINO :** nouvelle option des Réglages à côté de Kodak 2383. La sortie du groupe utilise la LUT gratuite Kubik KINO de KOLOR (inspirée du film de tirage Kodak 2383), qui lit directement DaVinci Wide Gamut / Intermediate et compresse les hautes lumières saturées au lieu de les écrêter. Les Réglages renvoient vers la page de téléchargement (https://kolor.company/kubik-luts-for-final-cut-pro-and-davinci-resolve/) et signalent l’absence des LUT ; la création de projet s’arrête avant Resolve si elles ne sont pas installées.
 
 - **Cadence de timeline et ralenti :** la modale Créer projet propose la cadence de la timeline, présélectionne la cadence la plus fréquente parmi les plans montés (avec leur nombre) et propose toujours 23,976, 24 et 25 fps. Si des plans à 36 ou 48 fps sont détectés, une option (activée par défaut, également dans les Réglages) conforme dans Resolve les plans d’au moins 1,4× la cadence de la timeline, avant la synchro audio et l’ajout à la timeline : chaque image est lue au ralenti. Chaque plan conformé est signalé ; un refus conserve la cadence source et est signalé aussi. Les cadences proches (25 → 24, 30 → 24) restent en vitesse réelle.
 

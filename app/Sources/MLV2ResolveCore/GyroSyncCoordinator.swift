@@ -9,6 +9,9 @@ public enum ClipGyroState: Equatable, Sendable {
     case synced(r2: Double, log: String, offsetMs: Double)
     /// A `.gyroflow` is there that mlv2Resolve did not write (e.g. made with Gyroflow / NiYien): left alone.
     case existing
+    /// Motion sync refused, but placed from the camera/A1 clock offset learned on synced clips of the folder.
+    /// Accurate to the clock's precision only: refine the sync in Gyroflow.
+    case approximate(log: String, offsetMs: Double)
     case noLog, notEnoughMotion, ambiguous
     case failed(String)
 }
@@ -344,6 +347,54 @@ public final class GyroSyncCoordinator: ObservableObject {
             await process(clip: clip, mlv: mlv, ctx: ctx, force: force.contains(clip),
                           squeezeFix: ctx.squeezeFixes[SqueezeFix.relativeName(of: mlv, in: ctx.shoot.folder)])
         }
+        // After the whole pass, so clips refused before a later clip taught the clock offset are placed too.
+        for clip in clips {
+            guard !Task.isCancelled, let ctx = contexts[shootKey] else { return }
+            guard states[clip] == .ambiguous || states[clip] == .notEnoughMotion,
+                  let mlv = ctx.shoot.clips.first(where: { $0.files.first.map(AppState.key) == clip })?.files.first
+            else { continue }
+            await placeApproximately(clip: clip, mlv: mlv, ctx: ctx,
+                                     squeezeFix: ctx.squeezeFixes[SqueezeFix.relativeName(of: mlv, in: ctx.shoot.folder)])
+        }
+    }
+
+    /// Writes a clock-placed `.gyroflow` for a refused clip when synced clips of the folder give the clock offset.
+    private func placeApproximately(clip: String, mlv: URL, ctx: Context, squeezeFix: Int?) async {
+        let folderKey = AppState.key(ctx.chosenFolder)
+        guard let skew = await knownSkew(folderKey: folderKey, ctx: ctx), let lens = lens(forClip: clip) else { return }
+        let resolver = clipDirResolver, mountPoint = ctx.mountPoint
+        guard let clipDir = await Self.offMain({ resolver(mountPoint, mlv) }) else { return }
+        let dest = mlv.deletingLastPathComponent()
+            .appendingPathComponent(GyroflowProject.fileName(clipDir: clipDir.lastPathComponent))
+        // Never replace a file: a refused clip has none unless someone saved one meanwhile.
+        guard !FileManager.default.fileExists(atPath: dest.path) else { return }
+        let logs = (logIndex[folderKey] ?? [:]).values.map(\.log).sorted { $0.url.path < $1.url.path }
+        let job = Job(mlv: mlv, squeezeFix: squeezeFix, clipDir: clipDir, dest: dest, force: false, lens: lens,
+                      position: position(forClip: clip), logs: logs, decodedLogs: decodedLogs, skew: skew,
+                      backupDir: backupsRoot.appendingPathComponent(MountPaths.sanitize(ctx.shoot.name), isDirectory: true),
+                      motionRunner: motionRunner, fullMotionRunner: fullMotionRunner, solver: solver)
+        guard let outcome = await job.placeApproximately(skew: skew),
+              !Task.isCancelled, contexts[AppState.key(ctx.shoot.folder)] != nil else { return }
+        if case .approximate = outcome.state { recordWritten(clip, outcome.state, profile: outcome.profile) }
+        if case .failed = outcome.state { return }  // keep the refusal visible; the cause is in the log write
+        states[clip] = outcome.state
+    }
+
+    /// Clock offset of the folder: learned this session, else rebuilt from clips mlv2Resolve synced earlier.
+    private func knownSkew(folderKey: String, ctx: Context) async -> TimeInterval? {
+        if let skew = skews[folderKey] { return skew }
+        let logsByName = Dictionary((logIndex[folderKey] ?? [:]).values.map { ($0.log.url.lastPathComponent, $0.log) },
+                                    uniquingKeysWith: { a, _ in a })
+        let synced: [(mlv: URL, log: A1Log, lagMs: Int)] = ctx.shoot.clips.compactMap { c in
+            guard let mlv = c.files.first, case let .synced(_, name, offsetMs)? = meta(AppState.key(mlv)),
+                  let log = logsByName[name] else { return nil }
+            return (mlv, log, Int((-offsetMs).rounded()))
+        }
+        guard !synced.isEmpty else { return nil }
+        let entries = await Self.offMain {
+            synced.compactMap { e in MLVHeader.timing(of: e.mlv).map { (clip: $0, log: e.log, lagMs: e.lagMs) } }
+        }
+        return LogMatcher.estimateSkew(entries)
     }
 
     private func process(clip: String, mlv: URL, ctx: Context, force: Bool, squeezeFix: Int?) async {
@@ -495,11 +546,16 @@ public final class GyroSyncCoordinator: ObservableObject {
     private var written: Set<String> { Set(defaults.stringArray(forKey: Key.written) ?? []) }
 
     private func recordWritten(_ clip: String, _ s: ClipGyroState, profile: LensProfileKind) {
-        guard case let .synced(r2, log, offsetMs) = s else { return }
+        let entry: [String: Any]
+        switch s {
+        case let .synced(r2, log, offsetMs): entry = ["r2": r2, "log": log, "offsetMs": offsetMs, "profile": profile.rawValue]
+        case let .approximate(log, offsetMs): entry = ["approximate": true, "log": log, "offsetMs": offsetMs, "profile": profile.rawValue]
+        default: return
+        }
         var w = written; w.insert(clip)
         defaults.set(w.sorted(), forKey: Key.written)
         var m = defaults.dictionary(forKey: Key.meta) ?? [:]
-        m[clip] = ["r2": r2, "log": log, "offsetMs": offsetMs, "profile": profile.rawValue]
+        m[clip] = entry
         defaults.set(m, forKey: Key.meta)
     }
 
@@ -513,8 +569,9 @@ public final class GyroSyncCoordinator: ObservableObject {
 
     private func meta(_ clip: String) -> ClipGyroState? {
         guard let m = defaults.dictionary(forKey: Key.meta)?[clip] as? [String: Any],
-              let r2 = m["r2"] as? Double, let log = m["log"] as? String, let off = m["offsetMs"] as? Double
-        else { return nil }
+              let log = m["log"] as? String, let off = m["offsetMs"] as? Double else { return nil }
+        if m["approximate"] as? Bool == true { return .approximate(log: log, offsetMs: off) }
+        guard let r2 = m["r2"] as? Double else { return nil }
         return .synced(r2: r2, log: log, offsetMs: off)
     }
 
@@ -705,6 +762,28 @@ private struct Job: Sendable {
             return Outcome(state: sawAmbiguous ? .ambiguous : sawMotion ? .notEnoughMotion : .noLog)
         }
 
+        let written = await write(timing: timing, logURL: best.log.url, offsetMs: Double(-best.result.lagMs))
+        if let failure = written.failure { return failure }
+        let light = A1Log(url: best.log.url, start: best.log.start, rateHz: best.log.rateHz, gyro: [])
+        return Outcome(state: .synced(r2: best.result.r2, log: best.log.url.lastPathComponent, offsetMs: Double(-best.result.lagMs)),
+                       skewEntry: (timing, light, best.result.lagMs), profile: written.profile)
+    }
+
+    /// After a refused sync: place the clip where the clock offset learned on synced clips puts it.
+    /// Only a log covering the whole expected clip span is used; nil when none does.
+    nonisolated func placeApproximately(skew: TimeInterval) async -> Outcome? {
+        guard let header = MLVHeader.timing(of: mlv) else { return nil }
+        let timing = squeezeFix.map(header.withSqueeze) ?? header
+        guard let (log, lagMs) = LogMatcher.approximatePlacement(for: timing, logs: logs, skew: skew) else { return nil }
+        let offsetMs = Double(-lagMs)
+        let written = await write(timing: timing, logURL: log.url, offsetMs: offsetMs)
+        if let failure = written.failure { return failure }
+        return Outcome(state: .approximate(log: log.url.lastPathComponent, offsetMs: offsetMs), profile: written.profile)
+    }
+
+    private nonisolated func write(timing: ClipTiming, logURL: URL, offsetMs: Double) async -> (failure: Outcome?, profile: LensProfileKind) {
+        func fail(_ s: String) -> (failure: Outcome?, profile: LensProfileKind) { (Outcome(state: .failed(s)), .computed) }
+        let pending: (failure: Outcome?, profile: LensProfileKind) = (Outcome(state: .pending), .computed)
         let calibration: [String: Any]
         var profile = LensProfileKind.computed
         if let c = lens.calibratedProfiles.lazy.compactMap({ try? LensProfile.calibrated($0, for: timing) }).first {
@@ -714,35 +793,33 @@ private struct Job: Sendable {
             do { calibration = try LensProfile.computed(focalMM: lens.focalMM, lensName: lens.name, timing: timing) }
             catch { return fail(String(localized: "Couldn't build the lens profile: \(String(describing: error))", bundle: L10n.bundle)) }
         }
-        let offsetMs = Double(-best.result.lagMs)
         let prepared: GyroLogExcerpt.Prepared
         do {
-            let data = try GyroflowProject.make(clipDir: clipDir, timing: timing, log: best.log.url, offsetMs: offsetMs,
+            let data = try GyroflowProject.make(clipDir: clipDir, timing: timing, log: logURL, offsetMs: offsetMs,
                                               calibration: calibration, position: position)
             prepared = try GyroLogExcerpt.prepare(data, destination: dest)
         } catch {
-            if Task.isCancelled || error is CancellationError { return Outcome(state: .pending) }
+            if Task.isCancelled || error is CancellationError { return pending }
             return fail(String(localized: "Couldn't write the Gyroflow project: \(String(describing: error))", bundle: L10n.bundle))
         }
-        if Task.isCancelled { return Outcome(state: .pending) }
+        if Task.isCancelled { return pending }
         // A file saved meanwhile (e.g. by Gyroflow) is only replaced on an explicit regeneration.
-        if !force, FileManager.default.fileExists(atPath: dest.path) { return Outcome(state: .existing) }
+        if !force, FileManager.default.fileExists(atPath: dest.path) { return (Outcome(state: .existing), profile) }
         do { try backupIfNeeded() } catch {
             return fail(String(localized: "Couldn't back up the existing Gyroflow project: \(error.localizedDescription)", bundle: L10n.bundle))
         }
-        if Task.isCancelled { return Outcome(state: .pending) }
+        if Task.isCancelled { return pending }
         do {
             try prepared.persistLog()
             try Task.checkCancellation()
             try GyroflowProject.write(prepared.projectData, to: dest)
         } catch {
-            if Task.isCancelled || error is CancellationError { return Outcome(state: .pending) }
+            if Task.isCancelled || error is CancellationError { return pending }
             return fail(String(localized: "Couldn't write the Gyroflow project: \(error.localizedDescription)", bundle: L10n.bundle))
         }
-        let light = A1Log(url: best.log.url, start: best.log.start, rateHz: best.log.rateHz, gyro: [])
-        return Outcome(state: .synced(r2: best.result.r2, log: best.log.url.lastPathComponent, offsetMs: offsetMs),
-                       skewEntry: (timing, light, best.result.lagMs), profile: profile)
+        return (nil, profile)
     }
+
 
     /// Copies the file about to be replaced to `<backupDir>/<name>-<yyyyMMdd-HHmmss>.gyroflow`.
     private func backupIfNeeded() throws {

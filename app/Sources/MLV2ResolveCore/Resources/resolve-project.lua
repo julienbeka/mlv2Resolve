@@ -193,9 +193,7 @@ local ok,err=pcall(function()
       end
       if not pre:SetNodeEnabled(1,true) then error('Could not enable group input CST') end
       for n=1,COLOR_POST_NODE_COUNT do
-        local enabled=true
-        for _,off in ipairs(COLOR_DISABLED_NODES) do if off==n then enabled=false end end
-        if not post:SetNodeEnabled(n,enabled) then error('Could not set group output node ' .. n) end
+        if not post:SetNodeEnabled(n,true) then error('Could not enable group output node ' .. n) end
       end
       -- Bind the installed LUT (Resolve's own or the user's Kubik install); no LUT data is redistributed.
       if COLOR_LUT then

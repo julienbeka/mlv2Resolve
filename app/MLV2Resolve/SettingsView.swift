@@ -144,7 +144,7 @@ struct ResolveSettingsSection: View {
                     Text(verbatim: formatNumber(fps, digits: fps == fps.rounded() ? 0 : 3) + " fps").tag(Optional(fps))
                 }
             }
-            Text("Automatic uses the most common frame rate among the mounted shots. A chosen frame rate applies to new timelines only.")
+            Text("Automatic uses the most common frame rate among the mounted shots; a high frame rate majority (48 fps) uses 24 fps so it plays in slow motion. A chosen frame rate applies to new timelines only.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Play high frame rate clips in slow motion", isOn: $state.slowMotionHighFrameRates)
             Text("Clips at least 1.4× the timeline frame rate, such as 36 or 48 fps on a 24 or 25 fps timeline, are conformed so every frame plays in slow motion.")
@@ -167,7 +167,7 @@ struct ResolveSettingsSection: View {
                 Text("Two active timeline nodes: CST P3-D60 / Linear → Rec.709 / Cineon Film Log, then Resolve’s Rec709 Kodak 2383 D60 LUT.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output has the Kubik LUT; the Kodak model’s Cineon CST is kept but disabled.")
+                Text("Kubik KINO, KOLOR’s free LUT inspired by Kodak 2383 print film, reads DaVinci Wide Gamut / Intermediate directly. Resolve’s 2383 LUT expects a Cineon log conversion first and clips saturated highlights; Kubik’s display transform compresses them, so bright lights and skin keep their color. The group output is a single node with the Kubik LUT.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Link("Download Kubik LUTs and read how the KINO look works", destination: ResolveColorManagement.kubikURL)
                     .font(.caption)

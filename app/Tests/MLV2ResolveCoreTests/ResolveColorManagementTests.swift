@@ -32,15 +32,24 @@ final class ResolveColorManagementTests: XCTestCase {
 
     func testKubikRequiresInstalledLUTAndReusesTwoNodeModel() {
         let kubik = ResolveColorManagement.kubikKino
-        XCTAssertTrue(kubik.colorTemplateURL.lastPathComponent == "resolve-color-kodak2383.drt")
-        XCTAssertEqual(kubik.disabledPostNodes, [1])
+        XCTAssertEqual(kubik.colorTemplateURL.lastPathComponent, "resolve-color-kubik.drt")
+        XCTAssertEqual(kubik.nodeCount, 1)
         let script = ResolveProject.script(shoots: [], colorManagement: kubik)
-        XCTAssertTrue(script.contains("local COLOR_DISABLED_NODES = {1}"))
+        XCTAssertTrue(script.contains("local COLOR_POST_NODE_COUNT = 1"))
+        XCTAssertTrue(script.contains("local COLOR_LUT_NODE = 1"))
         XCTAssertTrue(script.contains("Kubik/KUBIK KINO_DaVinci Intermediate - DWG_to_Rec709_33x.cube"))
         let root = URL(fileURLWithPath: "/LUT")
         XCTAssertTrue(kubik.isLUTInstalled(roots: [root]) { $0 == "/LUT/Kubik/KUBIK KINO_DaVinci Intermediate - DWG_to_Rec709_33x.cube" })
         XCTAssertFalse(kubik.isLUTInstalled(roots: [root]) { _ in false })
         XCTAssertTrue(ResolveColorManagement.kodak2383.isLUTInstalled(roots: []) { _ in false })
-        XCTAssertTrue(ResolveProject.script(shoots: []).contains("local COLOR_DISABLED_NODES = {}"))
+    }
+
+    /// CinemaDNG decoded as P3 D60 / Linear must stay scene-linear: the DNG pre tone curve is off.
+    func testProjectModelDisablesCinemaDNGPreToneCurve() throws {
+        let xml = try ResolveProjectTemplate.projectXML(in: ResolveProject.projectTemplateURL)
+        let key = "DNGIsApplyToneCurve".data(using: .utf16BigEndian)!.map { String(format: "%02x", $0) }.joined()
+        let prefix = String(format: "%08x", key.count / 2) + key + "00000001" + "00"
+        XCTAssertTrue(xml.contains(prefix + "00"), "pre tone curve must be disabled")
+        XCTAssertFalse(xml.contains(prefix + "01"))
     }
 }

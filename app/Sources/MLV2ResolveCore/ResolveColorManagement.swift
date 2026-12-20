@@ -15,16 +15,19 @@ public enum ResolveColorManagement: String, CaseIterable, Sendable {
         Bundle.module.url(forResource: "resolve-timeline-empty", withExtension: "drt")!
     }
     /// Contains a temporary member clip so Resolve initializes both color-group graphs on import.
-    /// Kubik reuses the two-node Kodak model: its Cineon CST is disabled, the LUT reads DWG directly.
+    /// Kubik has a single empty post node: its LUT reads DaVinci Wide Gamut / Intermediate directly.
     public var colorTemplateURL: URL {
-        let name = self == .conversionRec709A ? "resolve-color-rec709-a" : "resolve-color-kodak2383"
+        let name: String
+        switch self {
+        case .conversionRec709A: name = "resolve-color-rec709-a"
+        case .kodak2383: name = "resolve-color-kodak2383"
+        case .kubikKino: name = "resolve-color-kubik"
+        }
         return Bundle.module.url(forResource: name, withExtension: "drt")!
     }
-    public var nodeCount: Int { self == .conversionRec709A ? 1 : 2 }
-    /// Post-clip nodes left disabled after import.
-    public var disabledPostNodes: [Int] { self == .kubikKino ? [1] : [] }
-    /// Post-clip node receiving `lutPath`.
-    public var lutNode: Int { 2 }
+    public var nodeCount: Int { self == .kodak2383 ? 2 : 1 }
+    /// Post-clip node receiving `lutPath`: after the Cineon CST for Kodak, alone for Kubik.
+    public var lutNode: Int { self == .kodak2383 ? 2 : 1 }
     /// Path relative to Resolve's LUT folder, as `SetLUT` expects.
     public var lutPath: String? {
         switch self {

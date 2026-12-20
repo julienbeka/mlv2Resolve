@@ -69,6 +69,10 @@ struct GyroStateDescription {
             text = String(localized: "Synced (R² \(formatNumber(r2, digits: 2)))")
             help = String(localized: "Synced with \(log), offset \(formatNumber(offsetMs, digits: 0)) ms. R² tells how well the clip's motion matches the gyro (1 = perfect). In Resolve: Gyroflow plugin → Load for current file.")
             icon = "checkmark.circle.fill"; tint = .green
+        case let .approximate(log, offsetMs):
+            text = String(localized: "Approximate sync (clock)")
+            help = String(localized: "Too little usable motion to match this clip, so it was placed in \(log) from the camera clock offset learned on the synced clips (offset \(formatNumber(offsetMs, digits: 0)) ms). It can be off by several hundred milliseconds: refine the sync in Gyroflow before relying on the stabilization.")
+            icon = "clock.badge.exclamationmark"; tint = .orange
         case .existing:
             text = String(localized: "Existing .gyroflow")
             help = String(localized: "This clip already has a .gyroflow that mlv2Resolve did not write (e.g. from Gyroflow or NiYien): it is kept. Regenerate to replace it; the current file is backed up first.")

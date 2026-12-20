@@ -33,6 +33,16 @@ public enum LogMatcher {
         return out.sorted { $0.key < $1.key }.map { ($0.log, $0.searchMs) }
     }
 
+    /// Clock-only placement: the log covering the whole expected clip span (clip start + skew), and the lag in ms.
+    /// nil when no single log covers it, since a partial excerpt would stabilize part of the clip with no data.
+    public static func approximatePlacement(for clip: ClipTiming, logs: [A1Log], skew: TimeInterval) -> (log: A1Log, lagMs: Int)? {
+        logs.lazy.compactMap { log -> (log: A1Log, lagMs: Int)? in
+            let expected = clip.start.timeIntervalSince(log.start) + skew
+            guard expected >= 0, expected + clip.duration <= log.duration else { return nil }
+            return (log, Int((expected * 1000).rounded()))
+        }.first
+    }
+
     /// Median over synced entries of (log.start + lagMs/1000 − clip.start); nil if empty.
     public static func estimateSkew(_ synced: [(clip: ClipTiming, log: A1Log, lagMs: Int)]) -> TimeInterval? {
         let v = synced.map { $0.log.start.timeIntervalSince($0.clip.start) + Double($0.lagMs) / 1000 }.sorted()

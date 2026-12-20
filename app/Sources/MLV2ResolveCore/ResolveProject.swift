@@ -98,12 +98,23 @@ public enum ResolveProject {
         clipFPS.isFinite && timelineFPS.isFinite && timelineFPS > 0 && clipFPS / timelineFPS >= 1.4
     }
 
+    /// Timeline cadence for a majority cadence: high-speed footage (48 fps) defaults to the delivery
+    /// rate it divides into (24 fps; 47.952 → 23.976; 50 → 25) so it plays as slow motion. Other cadences are kept.
+    public static func defaultTimelineRate(forMajority rate: Double) -> Double {
+        guard isHighSpeed(rate, timeline: 24) else { return rate }
+        for target in [24, 23.976, 25] {
+            let multiple = (rate / target).rounded()
+            if multiple >= 2, abs(rate / (target * multiple) - 1) < 0.0005 { return target }
+        }
+        return 24
+    }
+
     /// Ties keep the first cadence in clip order, as `format` does.
     public static func frameRateChoice(detected: [Double]) -> FrameRateChoice {
         let rates = detected.filter { $0.isFinite && $0 > 0 }.map { ($0 * 1000).rounded() / 1000 }
         let counts = Dictionary(grouping: rates, by: { $0 }).mapValues(\.count)
         let maxCount = counts.values.max() ?? 0
-        let suggested = rates.first { counts[$0] == maxCount } ?? 25
+        let suggested = rates.first { counts[$0] == maxCount }.map(defaultTimelineRate(forMajority:)) ?? 25
         let highSpeed = Set(rates.filter { rate in slowMotionTargetRates.contains { isHighSpeed(rate, timeline: $0) } }).sorted()
         let options = Set(slowMotionTargetRates + rates).sorted()
         return FrameRateChoice(options: options, suggested: suggested, highSpeedRates: highSpeed)
@@ -125,7 +136,7 @@ public enum ResolveProject {
         let counts = Dictionary(grouping: rates, by: { $0 }).mapValues(\.count)
         let maxCount = counts.values.max()!
         let majorityFPS = rates.first { counts[$0] == maxCount }!
-        let fps = frameRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? majorityFPS
+        let fps = frameRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? defaultTimelineRate(forMajority: majorityFPS)
         let size = timelineSize == .hd ? (1920, 1080) : timelineSize == .uhd ? (3840, 2160) : (winner.width, winner.height)
         return Format(width: size.0, height: size.1, fps: fps,
                       differentFPS: valid.filter { abs($0.fps - fps) > 0.001 }.map(\.name))
@@ -222,7 +233,7 @@ public enum ResolveProject {
         lua += "local TIMELINE_TEMPLATE = \(quote(colorManagement.timelineTemplateURL.path))\nlocal COLOR_TEMPLATE = \(quote(colorManagement.colorTemplateURL.path))\nlocal INCLUDE_ALL_SHOTS = \(includeAllShots)\nlocal TIMELINE_NAME = \(quote(timelineName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "All shots" : timelineName.trimmingCharacters(in: .whitespacesAndNewlines)))\nlocal CREATE_ONLY = \(createOnly)\nlocal RECEIPTS = \(receiptsURL.map { quote($0.path) } ?? "nil")\n"
         lua += "local LINKED_UPDATE = \(linkedUpdate)\nlocal ADD_APPROVED = \(approvedNewClips)\nlocal APPEND_TO_ALL_SHOTS = \(appendToAllShots)\nlocal SLOW_MOTION = \(slowMotion)\n"
         lua += "local COLOR_POST_NODE_COUNT = \(colorManagement.nodeCount)\nlocal COLOR_LUT = \(colorManagement.lutPath.map(quote) ?? "nil")\n"
-        lua += "local COLOR_LUT_NODE = \(colorManagement.lutNode)\nlocal COLOR_DISABLED_NODES = {\(colorManagement.disabledPostNodes.map(String.init).joined(separator: ","))}\n"
+        lua += "local COLOR_LUT_NODE = \(colorManagement.lutNode)\n"
         let url = Bundle.module.url(forResource: "resolve-project", withExtension: "lua")!
         return lua + (try! String(contentsOf: url, encoding: .utf8))
     }

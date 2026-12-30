@@ -720,6 +720,52 @@ final class GyroSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.states[keyB], .synced(r2: 0.9, log: "t1_mix.bin", offsetMs: -40_500))
     }
 
+    /// Four clips synced 0.5 s ahead of the camera, then a new session: `solver` decides for a fifth one at 100 s.
+    private func syncFifthClip(_ solver: @escaping GyroSyncCoordinator.Solver) async throws -> ClipGyroState? {
+        let clips = try [10, 30, 50, 70].enumerated().map { try makeClip("A00\($0.offset)", atSecond: $0.element).clip }
+        try makeLog("t1", atSecond: 0, seconds: 200)
+        let calls = CallCounter()
+        let first = coordinator(solver: { _, _, _, _ in
+            SyncResult(lagMs: 10_500 + 20_000 * calls.next(), r2: 0.9, secondPeak: 0.1, map: [])
+        })
+        _ = withLens(first)
+        await first.shootMounted(shoot(clips), mountPoint: mountPoint, chosenFolder: chosen)
+        XCTAssertEqual(calls.next(), 4)
+
+        let (e, key, _) = try makeClip("A005", atSecond: 100)
+        let c = coordinator(solver: solver)
+        _ = withLens(c)
+        await c.shootMounted(shoot(clips + [e]), mountPoint: mountPoint, chosenFolder: chosen)
+        return c.states[key]
+    }
+
+    func testWeakMatchFarFromItsNeighboursIsRefusedAfterARestart() async throws {
+        // Nothing near the expected time; a look-alike 40 s away, as with a log of another part of the night.
+        let state = try await syncFifthClip { _, _, _, range in
+            guard range.contains(140_500) else { throw SyncRefusal.ambiguous(r2: 0.3, second: 0.29) }
+            return SyncResult(lagMs: 140_500, r2: 0.57, secondPeak: 0.1, map: [])
+        }
+        XCTAssertEqual(state, .approximate(log: "t1_mix.bin", offsetMs: -100_500))
+    }
+
+    func testWeakMatchWhereItsNeighboursExpectItIsKept() async throws {
+        let state = try await syncFifthClip { _, _, _, range in
+            // The better look-alike is 10 s away, inside the usual window.
+            range.contains(110_500) ? SyncResult(lagMs: 110_500, r2: 0.59, secondPeak: 0.1, map: [])
+                : SyncResult(lagMs: 100_700, r2: 0.4, secondPeak: 0.1, map: [])
+        }
+        XCTAssertEqual(state, .synced(r2: 0.4, log: "t1_mix.bin", offsetMs: -100_700))
+    }
+
+    func testStrongMatchFarFromItsNeighboursIsKept() async throws {
+        // The camera clock was changed: the motion itself leaves no doubt.
+        let state = try await syncFifthClip { _, _, _, range in
+            guard range.contains(140_500) else { throw SyncRefusal.ambiguous(r2: 0.3, second: 0.29) }
+            return SyncResult(lagMs: 140_500, r2: 0.95, secondPeak: 0.1, map: [])
+        }
+        XCTAssertEqual(state, .synced(r2: 0.95, log: "t1_mix.bin", offsetMs: -140_500))
+    }
+
     func testRefusedClipIsPlacedFromLearnedClockOffset() async throws {
         let (a, _, _) = try makeClip("A001", atSecond: 10)
         let (b, keyB, dirB) = try makeClip("A002", atSecond: 40)

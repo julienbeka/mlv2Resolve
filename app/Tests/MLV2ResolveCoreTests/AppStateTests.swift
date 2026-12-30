@@ -102,13 +102,13 @@ final class AppStateTests: XCTestCase {
     func testLastFolderRemembered() async throws {
         try makeShootFolder("Tournage 1")
         let first = makeState()
-        await first.choose(folder: volume)
-        XCTAssertEqual(first.folder.map(key), key(volume))
+        await first.add(folders: [volume])
+        XCTAssertEqual(first.folders.map(key), [key(volume)])
         XCTAssertEqual(first.shoots.map(\.name), ["Tournage 1"])
         XCTAssertNotNil(defaults.data(forKey: "lastFolder"))
 
         let second = makeState()
-        XCTAssertEqual(second.folder.map(key), key(volume))
+        XCTAssertEqual(second.folders.map(key), [key(volume)])
         await second.restore()
         XCTAssertEqual(second.shoots.map(\.name), ["Tournage 1"])
     }
@@ -131,7 +131,7 @@ final class AppStateTests: XCTestCase {
         try makeShootFolder("A")
         let manager = makeManager()
         let state = makeState(manager)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         let a = try shoot(state, "A")
         async let t1: Void = state.toggle(a)
         async let t2: Void = state.toggle(a)
@@ -145,7 +145,7 @@ final class AppStateTests: XCTestCase {
         try makeShootFolder("A")
         let manager = makeManager()
         let state = makeState(manager)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         XCTAssertEqual(state.mounted.count, 1)
 
@@ -161,7 +161,7 @@ final class AppStateTests: XCTestCase {
         try makeShootFolder("A")
         let manager = makeManager()
         let state = makeState(manager)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         let before = await manager.mounted.values.first
         await state.volumeWillUnmount(volume)
@@ -178,7 +178,7 @@ final class AppStateTests: XCTestCase {
         try makeShootFolder("A")
         let state = makeState()
         XCTAssertEqual(state.mode, .montageFluide)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         await state.setMode(.qualiteEtalonnage)
         XCTAssertEqual(state.mode, .qualiteEtalonnage)
@@ -196,7 +196,7 @@ final class AppStateTests: XCTestCase {
         try makeShootFolder("A")
         let manager = makeManager()
         let state = makeState(manager)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         XCTAssertEqual(state.mounted.count, 1)
 
@@ -214,7 +214,7 @@ final class AppStateTests: XCTestCase {
     func testEngineCrashingThreeTimesAlertsAndStaysUnmounted() async throws {
         try makeShootFolder("A")
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         for attempt in 1...3 {
             try XCTUnwrap(launcher.processes.last).exit(9)
@@ -235,7 +235,7 @@ final class AppStateTests: XCTestCase {
     func testRelaunchThatFailsAtStartupCountsAsRetry() async throws {
         try makeShootFolder("A")
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         launcher.mountsAppear.set(false) // relaunches never come up
         try XCTUnwrap(launcher.processes.last).exit(4)
@@ -249,7 +249,7 @@ final class AppStateTests: XCTestCase {
     func testCrashWithFolderGoneIsNotRetried() async throws {
         let a = try makeShootFolder("A")
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         try FileManager.default.removeItem(at: a) // the disk went away under the engine
         try XCTUnwrap(launcher.processes.last).exit(6)
@@ -264,7 +264,7 @@ final class AppStateTests: XCTestCase {
     func testUnmountAllCancelsPendingRelaunch() async throws {
         try makeShootFolder("A")
         let state = makeState(restartDelays: [.milliseconds(200), .milliseconds(200)])
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         try XCTUnwrap(launcher.processes.last).exit(9)
         await waitUntil { state.mounted.isEmpty }
@@ -279,7 +279,7 @@ final class AppStateTests: XCTestCase {
         try makeShootFolder("A")
         launcher.mountsAppear.set(false)
         let state = makeState(makeManager(readinessTimeout: .milliseconds(100)))
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         XCTAssertTrue(state.mounted.isEmpty)
         XCTAssertEqual(state.alert, "Couldn't mount “A”: the mount didn't appear in time.")
@@ -289,7 +289,7 @@ final class AppStateTests: XCTestCase {
     func testDeliberateUnmountForgetsShoot() async throws {
         try makeShootFolder("A")
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         let a = try shoot(state, "A")
         await state.toggle(a)
         await state.toggle(a)
@@ -304,7 +304,7 @@ extension AppStateTests {
         try makeShootFolder("A")
         let state = makeState()
         XCTAssertTrue(state.fixBadPixels && state.fixFocusPixels)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         let a = try shoot(state, "A")
         await state.toggle(a)
         var args = try XCTUnwrap(launcher.processes.last).args
@@ -327,7 +327,7 @@ extension AppStateTests {
         let dir = try makeShootFolder("Ana")
         try SyntheticMLV.data(sampling: (1, 2, 1, 0)).write(to: dir.appendingPathComponent("A001.MLV"))
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         let s = try shoot(state, "Ana")
         await state.toggle(s)
         XCTAssertEqual(state.info, "Anamorphic shoot 1x3: in Resolve, go to the Color page → Sizing → Input Sizing and set Width to 3.")
@@ -347,7 +347,7 @@ extension AppStateTests {
         try SyntheticMLV.data(sampling: (1, 2, 1, 0), size: size).write(to: dir.appendingPathComponent("A002.MLV"))
         try SyntheticMLV.data(sampling: (1, 2, 1, 0), size: size).write(to: dir.appendingPathComponent("A003.MLV"))
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         let s = try shoot(state, "Ana")
         await state.toggle(s)
         let args = try XCTUnwrap(launcher.processes.last).args
@@ -369,13 +369,13 @@ extension AppStateTests {
             try SyntheticMLV.data(sampling: (1, 2, 1, 0), size: (1600, 2008)).write(to: dir.appendingPathComponent("\(n).MLV"))
         }
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "Grow"))
         XCTAssertFalse(try XCTUnwrap(launcher.processes.last).args.contains { $0.hasPrefix("--sampling-fix") })
         await state.toggle(try shoot(state, "Grow"))  // unmount
         try SyntheticMLV.data(sampling: (1, 0, 1, 0), size: (1600, 2008)).write(to: dir.appendingPathComponent("A004.MLV"))
         state.clearInfo()
-        await state.choose(folder: volume)  // rescan
+        await state.add(folders: [volume])  // rescan
         await state.toggle(try shoot(state, "Grow"))
         XCTAssertTrue(try XCTUnwrap(launcher.processes.last).args.contains("--sampling-fix=A004.MLV:3x1"))
         XCTAssertEqual(state.info, "A004: header says 1x1, corrected to 1x3 like the other clips")
@@ -385,7 +385,7 @@ extension AppStateTests {
         let dir = try makeShootFolder("Plain")
         try SyntheticMLV.data(sampling: (1, 2, 1, 0), size: (1600, 2008)).write(to: dir.appendingPathComponent("A001.MLV"))
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "Plain"))
         XCTAssertFalse(try XCTUnwrap(launcher.processes.last).args.contains { $0.hasPrefix("--sampling-fix") })
     }
@@ -404,7 +404,7 @@ extension AppStateTests {
         }
         let state = AppState(manager: makeManager(), defaults: defaults, scan: ShootScanner.scan,
                              resolveRunner: runner, resolveScriptsDir: scripts)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "Plain"))
         XCTAssertEqual(state.desqueezeTargets, [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: scripts.appendingPathComponent(ResolveDesqueeze.menuScriptName).path), "nothing squeezed: no desqueeze script yet")
@@ -443,7 +443,7 @@ extension AppStateTests {
         let result = await state.desqueezeInResolve()
         XCTAssertEqual(result?.isError, true)
         XCTAssertEqual(state.resolveReachable, false)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "Ana"))
         XCTAssertEqual(state.info, "Anamorphic shoot 1x3: in Resolve, go to the Color page → Sizing → Input Sizing and set Width to 3.")
     }
@@ -451,7 +451,7 @@ extension AppStateTests {
     func testNoInfoForPlainShootAndClearAlert() async throws {
         try makeShootFolder("A")
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         XCTAssertNil(state.info)
         await state.volumeWillUnmount(volume)
@@ -465,7 +465,7 @@ extension AppStateTests {
     func testModeSwitchFailureAlertsWithShootName() async throws {
         try makeShootFolder("A")
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         launcher.processes[0].failsSignals.set(true)
         await state.setMode(.qualiteEtalonnage)
@@ -493,7 +493,7 @@ extension AppStateTests {
         let b = try makeShootFolder("B", in: other)
         defaults.set([key(a), key(b)], forKey: "mountedShoots")
         let state = makeState()
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.restore()
         XCTAssertEqual(state.mounted, [key(a), key(b)])
         await state.unmountAll()
@@ -511,11 +511,11 @@ extension AppStateTests {
         try makeShootFolder("Jour 1", in: other)
         let manager = makeManager()
         let state = makeState(manager)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "Jour 1"))
         XCTAssertNil(state.info, "first one gets the plain name")
-        await state.choose(folder: other)
-        let second = try shoot(state, "Jour 1")
+        await state.add(folders: [other])
+        let second = try XCTUnwrap(state.shoots(in: other).first)
         await state.toggle(second)
         let all = await manager.mounted
         let url = try XCTUnwrap(all[second])
@@ -530,7 +530,7 @@ extension AppStateTests {
         let a = try makeShootFolder("A")
         let manager = makeManager()
         let state = makeState(manager)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         let s = try shoot(state, "A")
         await state.toggle(s)
         let first = await manager.mounted.values.first
@@ -555,7 +555,7 @@ extension AppStateTests {
         try makeShootFolder("A")
         let manager = makeManager()
         let state = makeState(manager)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         await state.toggle(try shoot(state, "A"))
         let first = await manager.mounted.values.first
         let url = try XCTUnwrap(first)
@@ -576,7 +576,7 @@ extension AppStateTests {
                                        backupsRoot: tmp.appendingPathComponent("backups", isDirectory: true))
         let state = AppState(manager: makeManager(), defaults: defaults, scan: ShootScanner.scan,
                              restartDelays: [.milliseconds(10)], gyro: gyro)
-        await state.choose(folder: volume)
+        await state.add(folders: [volume])
         let a = try shoot(state, "A")
         await state.toggle(a)
         let clip = key(dir.appendingPathComponent("A001.MLV"))
@@ -635,5 +635,271 @@ extension AppStateTests {
         let cleared = try String(contentsOf: scripts.appendingPathComponent(ResolveProject.menuScriptName), encoding:.utf8)
         XCTAssertFalse(cleared.contains("local TARGET"))
         XCTAssertTrue(state.projects.links.isEmpty)
+    }
+}
+
+/// Several listed folders.
+extension AppStateTests {
+    private func otherFolder(_ name: String = "Other") -> URL { tmp.appendingPathComponent(name, isDirectory: true) }
+
+    func testFoldersAreListedTogetherMountedAndRemembered() async throws {
+        let a = try makeShootFolder("A")
+        let b = try makeShootFolder("B", in: otherFolder())
+        let state = makeState()
+        await state.add(folders: [volume, otherFolder()])
+        await state.add(folders: [volume])  // already listed
+        XCTAssertEqual(state.folders.map(key), [key(volume), key(otherFolder())])
+        XCTAssertEqual(state.shoots.map(\.name), ["A", "B"])
+        await state.mountAll()
+        XCTAssertEqual(state.mounted, [key(a), key(b)])
+        XCTAssertEqual(Set(savedMounts), [key(a), key(b)])
+
+        let second = makeState()
+        await second.restore()
+        XCTAssertEqual(second.folders.map(key), [key(volume), key(otherFolder())])
+        XCTAssertEqual(second.shoots.map(\.name), ["A", "B"])
+    }
+
+    func testRemovingAFolderUnmountsOnlyItsShoots() async throws {
+        let a = try makeShootFolder("A")
+        try makeShootFolder("B", in: otherFolder())
+        let state = makeState()
+        await state.add(folders: [volume, otherFolder()])
+        await state.mountAll()
+        await state.remove(folder: otherFolder())
+        XCTAssertEqual(state.folders.map(key), [key(volume)])
+        XCTAssertEqual(state.mounted, [key(a)])
+        XCTAssertEqual(savedMounts, [key(a)])
+        XCTAssertEqual(makeState().folders.map(key), [key(volume)])
+
+        // Even while its disk is away; emptying the list does not bring the old single folder back.
+        try FileManager.default.removeItem(at: volume)
+        await state.unmountAll()
+        await state.remove(folder: volume)
+        try makeShootFolder("A")
+        XCTAssertTrue(makeState().folders.isEmpty)
+    }
+
+    func testBusyFolderStaysListed() async throws {
+        let a = try makeShootFolder("A")
+        let state = makeState()
+        await state.add(folders: [volume])
+        await state.mountAll()
+        unmounter.makeBusy(mountRoot.appendingPathComponent("A"))
+        await state.remove(folder: volume)
+        XCTAssertEqual(state.folders.map(key), [key(volume)])
+        XCTAssertEqual(state.mounted, [key(a)])
+        XCTAssertNotNil(state.alert)
+    }
+
+    func testOverlappingFoldersListAShootOnce() async throws {
+        let a = try makeShootFolder("A")
+        let state = makeState()
+        await state.add(folders: [volume, a])
+        XCTAssertEqual(state.shoots.count, 1)
+        XCTAssertTrue(state.shoots(in: a).isEmpty)
+        await state.mountAll()
+        await state.remove(folder: volume)  // still reached through the other folder
+        XCTAssertEqual(state.mounted, [key(a)])
+        XCTAssertEqual(state.shoots(in: a).map(\.name), ["A"])
+    }
+
+    func testSingleFolderOfEarlierVersionsIsMigratedWithHiddenMountedShoots() async throws {
+        let a = try makeShootFolder("A")
+        let b = try makeShootFolder("B", in: otherFolder())
+        defaults.set(try volume.bookmarkData(), forKey: "lastFolder")
+        let empty = otherFolder("Empty")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        defaults.set([key(a), key(b), key(empty), "/Volumes/Absent/C"], forKey: "mountedShoots")
+        let state = makeState()
+        XCTAssertEqual(state.folders.map(key), [key(volume), key(b)])
+    }
+}
+
+/// Shoots mounted for the project open in Resolve.
+extension AppStateTests {
+    private func output(_ name: String, _ mounts: [String]) -> String {
+        (["PROJECT \(ResolveOpenProject.hex("Disk||Lib")) \(ResolveOpenProject.hex(name))"]
+            + mounts.map { "MOUNT " + ResolveOpenProject.hex($0) + " " + ResolveOpenProject.hex("A001MLV_1_2026") } + ["DONE"]).joined(separator: "\n")
+    }
+
+    func testOpenProjectMountsItsShootsOnce() async throws {
+        let a = try makeShootFolder("A")
+        try makeShootFolder("B")
+        let state = makeState()
+        await state.add(folders: [volume])
+        let out = output("Film", ["A"])
+        await state.followOpenProject(mountRoot: mountRoot) { _ in out }
+        XCTAssertEqual(state.mounted, [key(a)])
+        XCTAssertNil(state.info)
+
+        // Unmounted by hand: the same project does not mount it again.
+        await state.unmountAll()
+        let same = String(out.prefix { !$0.isNewline }) + "\nSAME"
+        let known = ResolveOpenProject.hex("Film")
+        await state.followOpenProject(mountRoot: mountRoot) { script in
+            XCTAssertTrue(script.contains(known), "the handled project is passed, its media are not read again")
+            return same
+        }
+        XCTAssertTrue(state.mounted.isEmpty)
+
+        // Resolve closed, then the project opened again.
+        await state.followOpenProject(mountRoot: mountRoot, runner: nil)
+        await state.followOpenProject(mountRoot: mountRoot) { _ in out }
+        XCTAssertEqual(state.mounted, [key(a)])
+    }
+
+    func testOfflineMediaAreRelinkedOncePerMount() async throws {
+        try makeShootFolder("A")
+        let state = makeState()
+        await state.add(folders: [volume])
+        let out = output("Film", ["A"]), same = String(out.prefix { !$0.isNewline }) + "\nSAME"
+        let calls = Relinks()
+        func check(_ project: String, _ relink: String) async {
+            await state.followOpenProject(mountRoot: mountRoot) { script in
+                guard script.contains("RelinkClips") else { return project }
+                await calls.add(script)
+                return relink
+            }
+        }
+        await check(out, "BUSY")
+        await check(same, "RELINKED 2 0")
+        await check(same, "RELINKED 0 0")
+        var scripts = await calls.scripts
+        XCTAssertEqual(scripts.count, 2, "retried after a render, then left alone")
+        XCTAssertTrue(scripts[0].contains("/A/"))
+        XCTAssertNil(state.info)
+
+        // Unmounted, then mounted again by hand while the project stays open.
+        await state.unmountAll()
+        await check(same, "RELINKED 0 0")
+        await state.mountAll()
+        await check(same, "RELINKED 1 3")
+        scripts = await calls.scripts
+        XCTAssertEqual(scripts.count, 3)
+        XCTAssertTrue(state.info?.contains("3 media of the project “Film”") ?? false, state.info ?? "")
+    }
+
+    private actor Relinks {
+        var scripts: [String] = []
+        func add(_ s: String) { scripts.append(s) }
+    }
+
+    /// The real script against a stand-in Resolve: only the offline clips of the mounted shoot are touched.
+    func testRelinkScript() async throws {
+        guard ResolveDesqueeze.fuscriptURL() != nil else { throw XCTSkip("Resolve is not installed") }
+        func fake(_ rendering: Bool) -> String { """
+        local function clip(p,s) local c={s=s}; c.GetClipProperty=function(_,n) if n=='File Path' then return p end return c.s end; return c end
+        local sub={GetClipList=function() return {clip('/M/A/y/b.dng','Offline'),clip('/M/A/lost/c.dng','Offline'),__flags=0} end,GetSubFolderList=function() return {__flags=0} end}
+        local list={clip('/M/A/x/a.dng','Offline'),clip('/M/A/x/a.wav','Offline'),clip('/M/A/z/on.dng','Online'),clip('/M/B/x/a.dng','Offline'),clip('','Offline'),__flags=0}
+        local root={GetClipList=function() return list end,GetSubFolderList=function() return {sub,__flags=0} end}
+        local pool={GetRootFolder=function() return root end,RelinkClips=function(_,clips,dir) print('CALL',#clips,dir); if dir=='/M/A/lost' then return false end; for _,c in ipairs(clips) do c.s='Online' end; return true end}
+        local project={GetName=function() return 'Été' end,GetMediaPool=function() return pool end,IsRenderingInProgress=function() return \(rendering) end}
+        resolve={GetProjectManager=function() return {GetCurrentDatabase=function() return {DbType='Disk',DbName='Lib'} end,GetCurrentProject=function() return project end} end}
+
+        """ }
+        let run = ResolveDesqueeze.fuscriptRunner(timeout: 20), a = [URL(fileURLWithPath: "/M/A", isDirectory: true)]
+        let id = ResolveOpenProject.Identity(database: "Disk||Lib", name: "Été")
+        async let first = run(fake(false) + ResolveOpenProject.relinkScript(mounts: a, project: id))
+        async let rendering = run(fake(true) + ResolveOpenProject.relinkScript(mounts: a, project: id))
+        async let other = run(fake(false) + ResolveOpenProject.relinkScript(mounts: a, project: .init(database: "Disk||Lib", name: "Autre")))
+        let outputs = try await (first, rendering, other)
+        XCTAssertEqual(ResolveOpenProject.parseRelink(outputs.0), .done(online: 3, offline: 1), outputs.0)
+        XCTAssertEqual(outputs.0.components(separatedBy: "CALL").count - 1, 3, outputs.0)
+        XCTAssertFalse(outputs.0.contains("/M/B"), outputs.0)
+        XCTAssertTrue(outputs.0.contains("PROGRESS 3 3"), outputs.0)
+        XCTAssertEqual(ResolveOpenProject.parseRelink(outputs.1), .busy)
+        XCTAssertEqual(ResolveOpenProject.parseRelink(outputs.2), .skipped)
+        XCTAssertFalse((outputs.1 + outputs.2).contains("CALL"))
+    }
+
+    func testOpenProjectMountsLinkedShootOutsideTheList() async throws {
+        let b = try makeShootFolder("B", in: otherFolder())
+        let state = makeState()
+        state.projects.record(.init(source: key(b), name: "Film", database: "Disk||Lib", folder: []))
+        state.projects.record(.init(source: key(try makeShootFolder("C")), name: "Film", database: "Disk||Another", folder: []))
+        let out = output("Film", ["B"])
+        await state.followOpenProject(mountRoot: mountRoot) { _ in out }
+        XCTAssertEqual(state.mounted, [key(b)])
+        XCTAssertNil(state.info)
+    }
+
+    func testMissingShootIsMountedOnceItsFolderIsAdded() async throws {
+        let state = makeState()
+        let out = output("Film", ["A"])
+        await state.followOpenProject(mountRoot: mountRoot) { _ in out }
+        XCTAssertTrue(state.mounted.isEmpty)
+        XCTAssertTrue(state.info?.contains("“A”") ?? false)
+        let a = try makeShootFolder("A")
+        await state.add(folders: [volume])
+        XCTAssertEqual(state.mounted, [key(a)])
+    }
+
+    func testOpenProjectLeavesAmbiguousNamesAndCanBeDisabled() async throws {
+        try makeShootFolder("A")
+        try makeShootFolder("A", in: otherFolder())
+        let b = try makeShootFolder("B")
+        let state = makeState()
+        await state.add(folders: [volume, otherFolder()])
+        let out = output("Film", ["A", "B"])
+        state.followsOpenProject = false
+        await state.followOpenProject(mountRoot: mountRoot) { _ in XCTFail("disabled"); return out }
+        XCTAssertFalse(makeState().followsOpenProject)
+        state.followsOpenProject = true
+        await state.followOpenProject(mountRoot: mountRoot) { _ in out }
+        XCTAssertEqual(state.mounted, [key(b)])
+    }
+
+    func testProjectLinkFollowsAShootMovedToAnotherDisk() async throws {
+        let old = "/Volumes/Absent/A", new = try makeShootFolder("A")
+        let state = makeState()
+        await state.add(folders: [volume])
+        state.projects.record(.init(source: old, name: "Film", database: "Disk||Lib", folder: ["F"]))
+        // Same folder name but other clips: another shoot.
+        let other = output("Film", ["A"]).replacingOccurrences(of: ResolveOpenProject.hex("A001MLV"), with: ResolveOpenProject.hex("Z999MLV"))
+        await state.followOpenProject(mountRoot: mountRoot) { _ in other }
+        XCTAssertTrue(state.mounted.isEmpty)
+        XCTAssertEqual(state.projects.links.map(\.source), [old])
+
+        await state.followOpenProject(mountRoot: mountRoot, runner: nil)
+        let out = output("Film", ["A"])
+        await state.followOpenProject(mountRoot: mountRoot) { _ in out }
+        XCTAssertEqual(state.mounted, [key(new)])
+        XCTAssertEqual(state.projects.links, [.init(source: key(new), name: "Film", database: "Disk||Lib", folder: ["F"])])
+    }
+
+    func testProjectLinkFollowsAMovedShootOnMountWhenItsClipsAreKnown() async throws {
+        let new = try makeShootFolder("A")
+        let gyro = GyroSyncCoordinator(motionRunner: { _ in throw CancellationError() }, defaults: defaults, backupsRoot: tmp)
+        let state = AppState(manager: makeManager(), defaults: defaults, scan: ShootScanner.scan, gyro: gyro)
+        await state.add(folders: [volume])
+        state.projects.record(.init(source: "/Volumes/Absent/A", name: "Film", database: "Disk||Lib", folder: []))
+        await state.mountAll()
+        XCTAssertEqual(state.projects.links.map(\.source), ["/Volumes/Absent/A"], "the name alone is not enough")
+        await state.unmountAll()
+        defaults.set(["/Volumes/Absent/A/A001.MLV"], forKey: "gyroWritten")
+        await state.mountAll()
+        XCTAssertEqual(state.projects.links.map(\.source), [key(new)])
+    }
+
+    /// The real script against a stand-in Resolve, run by Resolve's own Lua when it is installed.
+    /// Like Resolve's, the lists also hold a numeric `__flags` field.
+    func testCurrentProjectScript() async throws {
+        guard ResolveDesqueeze.fuscriptURL() != nil else { throw XCTSkip("Resolve is not installed") }
+        let fake = """
+        local function clip(p) return {GetClipProperty=function() return p end} end
+        local sub={GetClipList=function() return {clip('/M/Jour 1/x/a.dng'),clip('/M/A/y/b.dng'),__flags=0} end,GetSubFolderList=function() return {__flags=0} end}
+        local root={GetClipList=function() return {clip('/M/A/x/a.dng'),clip('/other/M/B/c.mov'),clip(''),__flags=0} end,GetSubFolderList=function() return {sub,__flags=0} end}
+        local project={GetName=function() return 'Été' end,GetMediaPool=function() return {GetRootFolder=function() return root end} end}
+        resolve={GetProjectManager=function() return {GetCurrentDatabase=function() return {DbType='Disk',DbName='Lib'} end,GetCurrentProject=function() return project end} end}
+
+        """
+        let run = ResolveDesqueeze.fuscriptRunner(timeout: 20), root = URL(fileURLWithPath: "/M", isDirectory: true)
+        let id = ResolveOpenProject.Identity(database: "Disk||Lib", name: "Été")
+        async let first = run(fake + ResolveOpenProject.script(mountRoot: root, known: nil))
+        async let again = run(fake + ResolveOpenProject.script(mountRoot: root, known: id))
+        let outputs = try await (first, again)
+        XCTAssertEqual(ResolveOpenProject.parse(outputs.0), .open(id, mounts: [.init(name: "A", clips: ["x", "y"]), .init(name: "Jour 1", clips: ["x"])]), outputs.0)
+        XCTAssertEqual(ResolveOpenProject.parse(outputs.1), .open(id, mounts: nil), outputs.1)
     }
 }

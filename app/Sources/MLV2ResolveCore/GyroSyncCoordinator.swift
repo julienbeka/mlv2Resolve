@@ -110,6 +110,8 @@ public final class GyroSyncCoordinator: ObservableObject {
     private var syncedByFolder: [String: [(clip: ClipTiming, log: A1Log, lagMs: Int)]] = [:]
     /// Per chosen folder key (internal for tests).
     var skews: [String: TimeInterval] = [:]
+    /// Headers read for `clockOffset`, by clip path.
+    private var clipTimings: [String: ClipTiming] = [:]
     /// Per chosen folder key: header-only logs by path, with the file size and date they were read at.
     private var logIndex: [String: [String: LogIndexEntry]] = [:]
     private let decodedLogs: DecodedLogCache
@@ -363,7 +365,7 @@ public final class GyroSyncCoordinator: ObservableObject {
     /// `force` (explicit regeneration) replaces an existing file, after a backup.
     private func placeApproximately(clip: String, mlv: URL, ctx: Context, force: Bool, squeezeFix: Int?) async {
         let folderKey = AppState.key(ctx.chosenFolder)
-        guard let skew = await knownSkew(folderKey: folderKey, ctx: ctx), let lens = lens(forClip: clip) else { return }
+        guard let clock = await clockOffset(for: clip, mlv: mlv, folderKey: folderKey, ctx: ctx), let lens = lens(forClip: clip) else { return }
         let resolver = clipDirResolver, mountPoint = ctx.mountPoint
         guard let clipDir = await Self.offMain({ resolver(mountPoint, mlv) }) else { return }
         let dest = mlv.deletingLastPathComponent()
@@ -372,31 +374,40 @@ public final class GyroSyncCoordinator: ObservableObject {
         guard force || !FileManager.default.fileExists(atPath: dest.path) else { return }
         let logs = (logIndex[folderKey] ?? [:]).values.map(\.log).sorted { $0.url.path < $1.url.path }
         let job = Job(mlv: mlv, squeezeFix: squeezeFix, clipDir: clipDir, dest: dest, force: force, lens: lens,
-                      position: position(forClip: clip), logs: logs, decodedLogs: decodedLogs, skew: skew,
+                      position: position(forClip: clip), logs: logs, decodedLogs: decodedLogs, clock: clock,
                       backupDir: backupsRoot.appendingPathComponent(MountPaths.sanitize(ctx.shoot.name), isDirectory: true),
                       motionRunner: motionRunner, fullMotionRunner: fullMotionRunner, solver: solver)
-        guard let outcome = await job.placeApproximately(skew: skew),
+        guard let outcome = await job.placeApproximately(skew: clock.skew),
               !Task.isCancelled, contexts[AppState.key(ctx.shoot.folder)] != nil else { return }
         if case .approximate = outcome.state { recordWritten(clip, outcome.state, profile: outcome.profile) }
         if case .failed = outcome.state { return }  // keep the refusal visible; the cause is in the log write
         states[clip] = outcome.state
     }
 
-    /// Clock offset of the folder: learned this session, else rebuilt from clips mlv2Resolve synced earlier.
-    private func knownSkew(folderKey: String, ctx: Context) async -> TimeInterval? {
-        if let skew = skews[folderKey] { return skew }
+    /// Clock offset expected for a clip: from the synced clips shot around it, this session or earlier (`isLocal`);
+    /// with too few of them, the offset of the whole folder.
+    private func clockOffset(for clip: String, mlv: URL, folderKey: String, ctx: Context) async -> ClockOffset? {
         let logsByName = Dictionary((logIndex[folderKey] ?? [:]).values.map { ($0.log.url.lastPathComponent, $0.log) },
                                     uniquingKeysWith: { a, _ in a })
         let synced: [(mlv: URL, log: A1Log, lagMs: Int)] = ctx.shoot.clips.compactMap { c in
-            guard let mlv = c.files.first, case let .synced(_, name, offsetMs)? = meta(AppState.key(mlv)),
+            guard let mlv = c.files.first, AppState.key(mlv) != clip,
+                  case let .synced(_, name, offsetMs)? = meta(AppState.key(mlv)),
                   let log = logsByName[name] else { return nil }
             return (mlv, log, Int((-offsetMs).rounded()))
         }
-        guard !synced.isEmpty else { return nil }
-        let entries = await Self.offMain {
-            synced.compactMap { e in MLVHeader.timing(of: e.mlv).map { (clip: $0, log: e.log, lagMs: e.lagMs) } }
+        let known = clipTimings
+        let (own, timings) = await Self.offMain { () -> (ClipTiming?, [String: ClipTiming]) in
+            var timings: [String: ClipTiming] = [:]
+            for e in synced { timings[AppState.key(e.mlv)] = known[AppState.key(e.mlv)] ?? MLVHeader.timing(of: e.mlv) }
+            return (known[clip] ?? MLVHeader.timing(of: mlv), timings)
         }
-        return LogMatcher.estimateSkew(entries)
+        clipTimings.merge(timings) { $1 }
+        var entries = synced.compactMap { e in timings[AppState.key(e.mlv)].map { (clip: $0, log: e.log, lagMs: e.lagMs) } }
+        // Clips of the folder's other shoots synced this session.
+        let starts = Set(entries.map(\.clip.start) + [own?.start].compactMap { $0 })
+        entries += (syncedByFolder[folderKey] ?? []).filter { !starts.contains($0.clip.start) }
+        if let own, let skew = LogMatcher.localSkew(at: own.start, entries) { return ClockOffset(skew: skew, isLocal: true) }
+        return (skews[folderKey] ?? LogMatcher.estimateSkew(entries)).map { ClockOffset(skew: $0, isLocal: false) }
     }
 
     private func process(clip: String, mlv: URL, ctx: Context, force: Bool, squeezeFix: Int?) async {
@@ -462,9 +473,10 @@ public final class GyroSyncCoordinator: ObservableObject {
             return
         }
         states[clip] = .running
+        let clock = await clockOffset(for: clip, mlv: mlv, folderKey: folderKey, ctx: ctx)
         let logs = (logIndex[folderKey] ?? [:]).values.map(\.log).sorted { $0.url.path < $1.url.path }
         let job = Job(mlv: mlv, squeezeFix: squeezeFix, clipDir: clipDir, dest: dest, force: force, lens: lens, position: position,
-                      logs: logs, decodedLogs: decodedLogs, skew: skews[folderKey],
+                      logs: logs, decodedLogs: decodedLogs, clock: clock,
                       backupDir: backupsRoot.appendingPathComponent(MountPaths.sanitize(ctx.shoot.name), isDirectory: true),
                       motionRunner: motionRunner, fullMotionRunner: fullMotionRunner, solver: solver)
         let hook = onSolve
@@ -603,6 +615,14 @@ public final class GyroSyncCoordinator: ObservableObject {
         return refusals[clip] == nil ? former(in: refusals.keys) : nil
     }
 
+    /// Whether at least half of the shoot's clips have results recorded in `folder`: the shoot was there before.
+    func hasResults(for shoot: Shoot, in folder: String) -> Bool {
+        let names = shoot.clips.compactMap { $0.files.first.map { SqueezeFix.relativeName(of: $0, in: shoot.folder) } }
+        let known = written.union((defaults.dictionary(forKey: Key.refusals) ?? [:]).keys)
+        let matches = names.filter { known.contains(folder + "/" + $0) }.count
+        return matches > 0 && matches * 2 >= names.count
+    }
+
     /// A shoot moved or copied elsewhere keeps its default lens and position. Without them the user would choose
     /// the lens again, which regenerates every clip (`shootDefaultsChanged`). The former folder no longer exists
     /// and has results for at least half of the shoot's clips; the one with the most wins, and equally good
@@ -694,8 +714,13 @@ public final class GyroSyncCoordinator: ObservableObject {
     /// `<MLV basename><MLV extension>_1_`, as the engine names it with `--resolve-naming`
     /// (`%s%s_1_<date>_0001_C0000`, e.g. `M29-0615MLV_1_2026-08-29_0001_C0000`).
     nonisolated static func clipDir(mountPoint: URL, mlv: URL) -> URL? {
+        clipDir(mountPoint: mountPoint, mlv: mlv,
+                names: (try? FileManager.default.contentsOfDirectory(atPath: mountPoint.path)) ?? [])
+    }
+
+    /// Same, from a listing of the mount already read.
+    nonisolated static func clipDir(mountPoint: URL, mlv: URL, names: [String]) -> URL? {
         let prefix = mlv.deletingPathExtension().lastPathComponent + mlv.pathExtension + "_1_"
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: mountPoint.path)) ?? []
         return names.sorted().first { $0.hasPrefix(prefix) }
             .map { mountPoint.appendingPathComponent($0, isDirectory: true) }
     }
@@ -791,7 +816,7 @@ private struct Job: Sendable {
     /// Header-only logs of the chosen folder; candidates are decoded through `decodedLogs`.
     let logs: [A1Log]
     let decodedLogs: DecodedLogCache
-    let skew: TimeInterval?
+    let clock: ClockOffset?
     let backupDir: URL
     let motionRunner: GyroSyncCoordinator.MotionRunner
     let fullMotionRunner: GyroSyncCoordinator.MotionRunner?
@@ -811,8 +836,15 @@ private struct Job: Sendable {
         let timing = squeezeFix.map(header.withSqueeze) ?? header
         let full = LogMatcher.candidates(for: timing, logs: logs, skew: nil)
         guard !full.isEmpty else { return Outcome(state: .noLog) }
-        // With a learned skew, search near the expected position first; the full search is the fallback.
-        let narrowed = skew.map { LogMatcher.candidates(for: timing, logs: logs, skew: $0) }
+        // With a learned clock offset, search near the expected position first; the full search is the fallback.
+        // When it comes from the clips shot around this one, a match anywhere else must be strong: among hours of
+        // logs, a weak one is a look-alike.
+        let near = clock.map { LogMatcher.candidates(for: timing, logs: logs, skew: $0.skew) }
+        let elsewhere = clock?.isLocal == true ? LogMatcher.minR2AwayFromNeighbours : 0
+        var passes = [(near ?? [], elsewhere), (full, elsewhere)]
+        if let clock, clock.isLocal {
+            passes.insert((LogMatcher.candidates(for: timing, logs: logs, skew: clock.skew, window: LogMatcher.localWindowSeconds), 0), at: 0)
+        }
         if Task.isCancelled { return Outcome(state: .pending) }
 
         var best: (log: A1Log, result: SyncResult)?
@@ -827,13 +859,14 @@ private struct Job: Sendable {
                 return fail(String(localized: "Motion analysis failed: \(error.localizedDescription)", bundle: L10n.bundle))
             }
             sawAmbiguous = false; sawMotion = false
-            for pass in [narrowed, full].compactMap({ $0 }) where best == nil {
+            for (pass, minR2) in passes where best == nil {
                 for c in pass {
                     if Task.isCancelled { return Outcome(state: .pending) }
                     guard let log = try? await decodedLogs.log(c.log.url) else { continue }
                     await onSolve?(c.log.url, c.searchMs)
                     do {
                         let r = try solver(motion, timing.fps, log, c.searchMs)
+                        guard r.r2 >= minR2 else { sawAmbiguous = true; continue }
                         if best.map({ r.r2 > $0.result.r2 }) ?? true { best = (log, r) }
                     } catch SyncRefusal.ambiguous {
                         sawAmbiguous = true
@@ -916,6 +949,12 @@ private struct Job: Sendable {
     private func backupIfNeeded() throws {
         try GyroflowProject.backup(dest, to: backupDir)
     }
+}
+
+/// Clock offset expected for a clip (A1 = camera + skew). `isLocal`: given by several clips shot around it.
+struct ClockOffset: Sendable {
+    let skew: TimeInterval
+    let isLocal: Bool
 }
 
 /// A log found in a chosen folder: header-only `A1Log`, plus the file size and date it was read at.

@@ -52,40 +52,6 @@
         }
       }
     },
-    "No folder chosen": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No folder chosen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun dossier choisi"
-          }
-        }
-      }
-    },
-    "Choose Folder…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose Folder…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisir un dossier…"
-          }
-        }
-      }
-    },
     "Smooth Editing": {
       "extractionState": "manual",
       "localizations": {
@@ -2300,23 +2266,6 @@
         }
       }
     },
-    "Choose the folder containing your MLV shoots.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose the folder containing your MLV shoots."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisissez le dossier contenant vos tournages MLV."
-          }
-        }
-      }
-    },
     "No MLV shoots found in this folder.": {
       "extractionState": "manual",
       "localizations": {
@@ -3218,6 +3167,159 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cette bibliothèque de projets Resolve ne contient encore aucun projet. Utilisez plutôt Créer projet."
+          }
+        }
+      }
+    },
+    "Add Folder…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Folder…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un dossier…"
+          }
+        }
+      }
+    },
+    "Mount All": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mount All"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout monter"
+          }
+        }
+      }
+    },
+    "Add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter"
+          }
+        }
+      }
+    },
+    "No folder added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No folder added"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dossier ajouté"
+          }
+        }
+      }
+    },
+    "Add the folders containing your MLV shoots.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add the folders containing your MLV shoots."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez les dossiers contenant vos tournages MLV."
+          }
+        }
+      }
+    },
+    "Remove Folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Folder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer le dossier"
+          }
+        }
+      }
+    },
+    "Remove from the list and unmount its shoots. Files are kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from the list and unmount its shoots. Files are kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retire le dossier de la liste et démonte ses tournages. Les fichiers sont conservés."
+          }
+        }
+      }
+    },
+    "Mount the open project’s shoots": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mount the open project’s shoots"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter les tournages du projet ouvert"
+          }
+        }
+      }
+    },
+    "When a project is opened in Resolve, the shoots it uses are mounted automatically. Requires Resolve Studio with external scripting set to Local.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When a project is opened in Resolve, the shoots it uses are mounted automatically. Requires Resolve Studio with external scripting set to Local."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À l’ouverture d’un projet dans Resolve, les tournages qu’il utilise sont montés automatiquement. Nécessite Resolve Studio, avec les scripts externes réglés sur Local."
           }
         }
       }

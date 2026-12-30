@@ -85,7 +85,7 @@ Utilisez le mode Dual ISO **Montage fluide** pendant le montage et **Qualité é
 mlv2Resolve synchronise tout seul le gyro d'un SenseFlow A1 avec vos plans et écrit un projet Gyroflow par plan, pour
 que le plugin Gyroflow de Resolve stabilise les DNG. Plus besoin de NiYien Tool ni de clips de référence.
 
-1. Copiez les logs de l'A1 (`*_mix.bin`) n'importe où dans le dossier choisi avec **Choisir un dossier…** (le
+1. Copiez les logs de l'A1 (`*_mix.bin`) n'importe où dans un dossier ajouté avec **Ajouter un dossier…** (le
    dossier du tournage, un sous-dossier, ou un dossier parent commun à plusieurs tournages). Les logs et les MLV
    ne sont jamais modifiés.
 2. Déclarez vos objectifs une fois dans **Réglages… → Objectifs** : un nom et la vraie focale en mm (celle que

@@ -2,6 +2,22 @@
 
 ### Changes in @VERSION@
 
+- **Several folders:** Add Folder… (which replaces Choose Folder…, and accepts a multiple selection) keeps a list of folders instead of a single one. Shoots are grouped by folder in the window and the menu, with Mount All; the minus button takes a folder off the list and unmounts its shoots, without touching the files. The current folder is kept, and shoots still mounted from earlier folders are listed again.
+
+- **Shoots of the open Resolve project:** when a project is opened in Resolve, mlv2Resolve mounts the shoots it uses, from the project's link and its media paths, including a shoot moved to another disk under the same name if its folder is listed. If a shoot is missing, it says so and mounts it once its disk or folder is added. Nothing is unmounted automatically. Requires Resolve Studio with external scripting set to Local; can be turned off in Settings.
+
+- **Offline media relinked:** Resolve keeps offline the media it loaded before their shoot was mounted. mlv2Resolve now relinks them in the open project, to the same paths. Media already online are left alone and the project is not saved.
+
+- **Gyro sync on the wrong recording:** when nothing matched around the time of a clip, a weak look-alike from another recording, hours away, could be taken as its sync, mostly after Regenerate in a new session. The camera/A1 clock offset is now taken from the clips shot around it; anywhere else, only a strong match is accepted. Approximate placements use the same local offset and no longer drift by several seconds over a long shoot. Use Regenerate on clips already affected.
+
+- **Moved footage stays linked to its Resolve project:** Resolve only knows the mount path, which does not depend on the disk, so its media come back online once the moved folder is mounted under the same name. The project link used by Open Project now follows too, once the clips confirm it is the same shoot.
+
+- **Thumbnails of anamorphic clips:** 1x3 clips were stretched twice and appeared as an unreadable thin strip, in the list and enlarged. They now have their real proportions. Pointing at a thumbnail shows a magnifier: click to enlarge it, then click the image or press Esc to close.
+
+- **Readable title bar:** content scrolled under the title bar now fades into a blur instead of overlapping the title.
+
+- **Faster thumbnails:** each thumbnail listed every frame of its clip on the mount to find the middle one; the frame count now comes from the MLV header. Thumbnails are also kept on disk (200 MB at most) instead of being developed again after scrolling, a relaunch or a move to another disk, and the visible clips come first.
+
 - **Default lens of moved shoots:** a shoot moved or copied to another folder or disk lost its default lens and sensor position; choosing the lens again regenerated every clip. Both are now found again from the former folder, so synced clips are kept without a new motion analysis.
 
 - **Link an existing Resolve project:** Open Project (and the menu bar) now offers “Link Existing Project…”. It lists the projects of Resolve's current library, folders included, proposes the one named like the mounted footage, links it to the mounted shoots (replacing their previous link) and opens it, offering to add the clips it is missing. Useful when a project was made before, or its link was removed.
@@ -72,6 +88,22 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 ## Français
 
 ### Nouveautés de @VERSION@
+
+- **Plusieurs dossiers :** Ajouter un dossier… (qui remplace Choisir un dossier… et accepte une sélection multiple) conserve une liste de dossiers au lieu d’un seul. Les tournages sont regroupés par dossier dans la fenêtre et le menu, avec Tout monter ; le bouton moins retire un dossier de la liste et démonte ses tournages, sans toucher aux fichiers. Le dossier actuel est conservé, et les tournages encore montés depuis d’anciens dossiers sont de nouveau listés.
+
+- **Tournages du projet Resolve ouvert :** à l’ouverture d’un projet dans Resolve, mlv2Resolve monte les tournages qu’il utilise, d’après le lien du projet et les chemins de ses médias, y compris un tournage déplacé sur un autre disque sous le même nom si son dossier est dans la liste. S’il manque un tournage, l’app l’indique et le monte dès que son disque ou son dossier est ajouté. Rien n’est démonté automatiquement. Nécessite Resolve Studio avec les scripts externes réglés sur Local ; désactivable dans les réglages.
+
+- **Médias hors ligne reconnectés :** Resolve garde hors ligne les médias chargés avant le montage de leur tournage. mlv2Resolve les reconnecte maintenant dans le projet ouvert, vers les mêmes chemins. Les médias déjà en ligne ne sont pas touchés et le projet n’est pas enregistré.
+
+- **Synchro gyro sur le mauvais enregistrement :** quand rien ne correspondait autour de l’heure d’un clip, une faible ressemblance dans un autre enregistrement, à des heures d’écart, pouvait être retenue, surtout après Regenerate dans une nouvelle session. L’écart d’horloge caméra/A1 vient maintenant des clips tournés autour ; ailleurs, seule une correspondance forte est acceptée. Les placements approximatifs utilisent ce même écart local et ne dérivent plus de plusieurs secondes sur un long tournage. Utilisez Regenerate sur les clips déjà touchés.
+
+- **Les rushs déplacés restent liés à leur projet Resolve :** Resolve ne connaît que le chemin de montage, qui ne dépend pas du disque ; ses médias redeviennent donc disponibles dès que le dossier déplacé est monté sous le même nom. Le lien utilisé par Ouvrir le projet suit maintenant aussi, une fois que les clips confirment qu’il s’agit du même tournage.
+
+- **Vignettes des clips anamorphiques :** les clips 1x3 étaient étirés deux fois et apparaissaient comme une fine bande illisible, dans la liste comme en grand. Ils ont maintenant leurs vraies proportions. Au survol, une loupe apparaît : cliquez pour agrandir la vignette, puis cliquez sur l’image ou appuyez sur Échap pour fermer.
+
+- **Barre de titre lisible :** le contenu qui défile sous la barre de titre se fond maintenant dans un flou au lieu de se superposer au titre.
+
+- **Vignettes plus rapides :** chaque vignette listait toutes les images de son clip sur le montage pour trouver celle du milieu ; le nombre d’images vient maintenant de l’en-tête MLV. Les vignettes sont aussi conservées sur disque (200 Mo au plus) au lieu d’être développées à nouveau après un défilement, un relancement ou un changement de disque, et les clips visibles passent en premier.
 
 - **Objectif par défaut des dossiers déplacés :** un dossier déplacé ou copié vers un autre dossier ou disque perdait son objectif et sa position de capteur par défaut ; choisir à nouveau l’objectif régénérait tous les clips. Les deux sont maintenant retrouvés depuis l’ancien dossier : les clips synchronisés sont conservés sans nouvelle analyse de mouvement.
 

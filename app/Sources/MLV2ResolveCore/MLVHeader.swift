@@ -96,6 +96,15 @@ public enum MLVHeader {
         return nil
     }
 
+    /// Video frames of this file as written in its MLVI header; nil when absent (0: recording interrupted).
+    static func frameCount(of url: URL) -> Int? {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? fh.close() }
+        guard let b = try? fh.read(upToCount: 40), b.count == 40, b.prefix(4) == Data("MLVI".utf8) else { return nil }
+        let n = b.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 36, as: UInt32.self).littleEndian) }
+        return n > 0 && n < 1_000_000 ? n : nil
+    }
+
     /// Start time and format of a clip, from MLVI/RAWI/RTCI/VIDF. Walks every
     /// block (seeking over frame data) including `.M00`… chunk files to count
     /// video frames. `start` = RTCI local time + (first VIDF ts − RTCI ts).

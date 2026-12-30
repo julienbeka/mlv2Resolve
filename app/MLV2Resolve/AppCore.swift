@@ -91,6 +91,18 @@ final class AppCore {
             // One-time cleanup of the old "~/MLV Switch" mount root.
             await manager.cleanLegacyRoot(MountPaths.legacyRoot)
             await state.restore()
+            await Self.followOpenProject(state)
+        }
+    }
+
+    /// Mounts the shoots of the project open in Resolve. The scripting check only runs while Resolve does; it
+    /// needs Resolve Studio with external scripting allowed, and stays silent otherwise.
+    private static func followOpenProject(_ state: AppState) async {
+        let runner = ResolveDesqueeze.fuscriptRunner(timeout: 20, resetTimeoutOnOutput: true)
+        while !Task.isCancelled {
+            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.blackmagic-design.DaVinciResolve").isEmpty
+            await state.followOpenProject(mountRoot: mountRoot, runner: running ? runner : nil)
+            try? await Task.sleep(for: .seconds(5))
         }
     }
 

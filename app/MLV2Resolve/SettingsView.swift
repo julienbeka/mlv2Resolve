@@ -131,6 +131,9 @@ struct ResolveSettingsSection: View {
     @ObservedObject var projects: ResolveProjectStore
     var body: some View {
         Section("Resolve") {
+            Toggle("Mount the open project’s shoots", isOn: $state.followsOpenProject)
+            Text("When a project is opened in Resolve, the shoots it uses are mounted automatically. Requires Resolve Studio with external scripting set to Local.")
+                .font(.caption).foregroundStyle(.secondary)
             Picker("Timeline Size", selection: $state.timelineSize) {
                 Text("Automatic · Match footage").tag(ResolveTimelineSize.automatic)
                 Text(verbatim: "UHD · 3840 × 2160").tag(ResolveTimelineSize.uhd)

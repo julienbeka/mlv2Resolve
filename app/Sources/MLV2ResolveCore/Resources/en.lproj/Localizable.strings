@@ -52,3 +52,6 @@
 "%@ clips desqueezed in Resolve." = "%@ clips desqueezed in Resolve.";
 
 "Couldn't optimize the gyro log: %@" = "Couldn't optimize the gyro log: %@";
+
+"The project “%@” uses %@, not found in your folders. Plug in the disk or add the folder: it will be mounted automatically." = "The project “%@” uses %@, not found in your folders. Plug in the disk or add the folder: it will be mounted automatically.";
+"%lld media of the project “%@” are still offline in Resolve. Save the project, close it, then open it again." = "%lld media of the project “%@” are still offline in Resolve. Save the project, close it, then open it again.";

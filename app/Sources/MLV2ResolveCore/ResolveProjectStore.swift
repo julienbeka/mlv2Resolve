@@ -33,6 +33,12 @@ public final class ResolveProjectStore: ObservableObject {
         links.append(link)
         persist()
     }
+    /// The linked shoot is now in another folder. A link that folder already has is kept.
+    func move(_ link: Link, to source: String) {
+        guard links.contains(link), !links.contains(where: { $0.source == source }) else { return }
+        links.removeAll { $0.source == link.source }
+        record(.init(source: source, name: link.name, database: link.database, folder: link.folder))
+    }
     public func remove(_ link: Link) {
         reloadReceipts()
         links.removeAll { $0.source == link.source }; persist()

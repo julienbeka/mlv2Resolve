@@ -73,6 +73,7 @@ struct MainWindowView: View {
                     .frame(maxWidth: .infinity)
             }
             .background(Color(nsColor: .windowBackgroundColor))
+            .overlay { TitleBarFade() }
         }
         .frame(minWidth: state.settingsPresented ? 960 : 700, idealWidth: 880, minHeight: 600, idealHeight: 800)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: state.settingsPresented)
@@ -87,17 +88,38 @@ struct MainWindowView: View {
 
     private var mountSection: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if state.folders.isEmpty {
+                Text("Add the folders containing your MLV shoots.").foregroundStyle(.secondary)
+            }
+            ForEach(state.folders, id: \.self) { folder in folderSection(folder) }
+            HStack {
+                Button("Add Folder…", systemImage: "plus") { MenuActions.addFolders(state: state) }
+                Button("Mount All", systemImage: "externaldrive.badge.plus") { Task { await state.mountAll() } }
+                    .disabled(!state.busy.isEmpty || state.shoots.allSatisfy { state.mounted.contains(GyroSyncCoordinator.key(of: $0)) })
+                Button("Unmount All", systemImage: "eject") { Task { await state.unmountAll() } }
+                    .disabled(state.mounted.isEmpty || !state.busy.isEmpty)
+                Button("Show DNGs in Finder", systemImage: "folder") { MenuActions.showDNGsInFinder() }
+                Spacer()
+            }.controlSize(.small)
+        }
+    }
+
+    private func folderSection(_ folder: URL) -> some View {
+        let shoots = state.shoots(in: folder)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    if let folder = state.folder {
-                        Text(verbatim: folder.lastPathComponent).font(.headline)
-                        Text(verbatim: folder.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    } else { Text("Choose the folder containing your MLV shoots.").foregroundStyle(.secondary) }
+                    Text(verbatim: folder.lastPathComponent).font(.headline)
+                    Text(verbatim: folder.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
-                Button("Choose Folder…") { MenuActions.chooseFolder(state: state) }
+                Button { Task { await state.remove(folder: folder) } } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless)
+                    .disabled(shoots.contains { state.busy.contains(GyroSyncCoordinator.key(of: $0)) })
+                    .help("Remove from the list and unmount its shoots. Files are kept.")
+                    .accessibilityLabel("Remove Folder")
             }
-            ForEach(state.shoots, id: \.folder) { shoot in
+            ForEach(shoots, id: \.folder) { shoot in
                 let key = GyroSyncCoordinator.key(of: shoot)
                 HStack(spacing: 12) {
                     Image(systemName: "folder.fill").font(.title3).foregroundStyle(.secondary)
@@ -110,15 +132,9 @@ struct MainWindowView: View {
                     if state.busy.contains(key) { ProgressView().controlSize(.small) }
                 }.padding(.vertical, 4)
             }
-            if state.folder != nil && state.shoots.isEmpty {
+            if shoots.isEmpty {
                 Label("No MLV shoots found in this folder.", systemImage: "folder.badge.questionmark").foregroundStyle(.secondary)
             }
-            HStack {
-                Button("Unmount All", systemImage: "eject") { Task { await state.unmountAll() } }
-                    .disabled(state.mounted.isEmpty || !state.busy.isEmpty)
-                Button("Show DNGs in Finder", systemImage: "folder") { MenuActions.showDNGsInFinder() }
-                Spacer()
-            }.controlSize(.small)
         }
     }
 
@@ -128,6 +144,22 @@ struct MainWindowView: View {
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             Button(action: clear) { Image(systemName: "xmark") }.buttonStyle(.borderless).accessibilityLabel("Close")
         }.padding(14).background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// Keeps the title bar readable: the content scrolled under it is progressively blurred.
+private struct TitleBarFade: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let bar = geometry.safeAreaInsets.top
+            Rectangle().fill(.ultraThinMaterial)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.55),
+                                             .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                .frame(height: bar + 28)
+                .offset(y: -bar)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

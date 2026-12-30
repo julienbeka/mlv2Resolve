@@ -11,15 +11,22 @@ import Foundation
 @MainActor
 public final class AppState: ObservableObject {
     enum Key {
+        /// The last folder added. Kept for `LegacyMigration` and for going back to a version with a single folder.
         static let lastFolder = "lastFolder"
+        /// Bookmarks of the listed folders, in order.
+        static let folders = "folders"
+        static let followsOpenProject = "mountsOpenProjectShoots"
         static let mountedShoots = "mountedShoots"
         static let dualISOMode = "dualISOMode"
         static let fixBadPixels = "fixBadPixels"
         static let fixFocusPixels = "fixFocusPixels"
     }
 
-    @Published public private(set) var folder: URL?
-    @Published public private(set) var shoots: [Shoot] = []
+    /// The listed folders, in the order they were added. Those on an unplugged disk come back with it.
+    @Published public private(set) var folders: [URL] = []
+    @Published private var shootsByFolder: [String: [Shoot]] = [:]
+    /// The shoots of every listed folder; one reached through two folders belongs to the first.
+    public var shoots: [Shoot] { folders.flatMap(shoots(in:)) }
     /// Folder paths of the shoots currently mounted.
     @Published public private(set) var mounted: Set<String> = [] {
         didSet { updateDesqueezeTargets() }
@@ -98,7 +105,16 @@ public final class AppState: ObservableObject {
     }
     public func previewDirectory(clip: Clip, shoot: Shoot) async -> URL? {
         guard let mount = mountPoints[Self.key(shoot.folder)], mounted.contains(Self.key(shoot.folder)), let mlv = clip.files.first else { return nil }
-        return await Task.detached { GyroSyncCoordinator.clipDir(mountPoint: mount, mlv: mlv) }.value
+        // The mount is listed once for all its clips.
+        let k = Self.key(shoot.folder)
+        let listing = mountListings[k] ?? Task.detached {
+            (try? FileManager.default.contentsOfDirectory(atPath: mount.path)) ?? []
+        }
+        mountListings[k] = listing
+        let names = await listing.value
+        if let dir = GyroSyncCoordinator.clipDir(mountPoint: mount, mlv: mlv, names: names) { return dir }
+        mountListings[k] = nil  // read too early or changed: list again next time
+        return nil
     }
 
     private let manager: MountManager
@@ -170,7 +186,9 @@ public final class AppState: ObservableObject {
         mode = DualISOMode(rawValue: defaults.integer(forKey: Key.dualISOMode)) ?? .montageFluide
         if defaults.object(forKey: Key.fixBadPixels) != nil { fixBadPixels = defaults.bool(forKey: Key.fixBadPixels) }
         if defaults.object(forKey: Key.fixFocusPixels) != nil { fixFocusPixels = defaults.bool(forKey: Key.fixFocusPixels) }
-        folder = resolveLastFolder()
+        followsOpenProject = defaults.object(forKey: Key.followsOpenProject) == nil || defaults.bool(forKey: Key.followsOpenProject)
+        migrateSingleFolder()
+        resolveFolders()
         let stream = manager.events
         eventTask = Task { [weak self] in
             for await event in stream {
@@ -187,12 +205,52 @@ public final class AppState: ObservableObject {
     public func clearAlert() { alert = nil }
     public func clearInfo() { info = nil }
 
-    public func choose(folder: URL) async {
-        self.folder = folder
-        if let data = try? folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
-            defaults.set(data, forKey: Key.lastFolder)
+    /// Adds folders to the list and reads their shoots; one already listed is only read again.
+    public func add(folders new: [URL]) async {
+        for url in new {
+            if !folders.contains(where: { Self.key($0) == Self.key(url) }) {
+                guard let data = Self.bookmark(url) else {
+                    alert = String(localized: "Couldn't read folder: \(url.path)", bundle: L10n.bundle)
+                    continue
+                }
+                bookmarks.append(data)
+                bookmarkOfFolder[Self.key(url)] = data
+                folders.append(url)
+                defaults.set(data, forKey: Key.lastFolder)
+            }
+            rescan(url)
         }
-        rescan()
+        await mountPendingProjectShoots()
+    }
+
+    /// Unmounts the folder's shoots and takes it off the list. A busy shoot keeps the folder listed.
+    public func remove(folder: URL) async {
+        let k = Self.key(folder)
+        let others = Set(folders.filter { Self.key($0) != k }.flatMap { shootsByFolder[Self.key($0)] ?? [] }.map { Self.key($0.folder) })
+        let own = (shootsByFolder[k] ?? []).filter { !others.contains(Self.key($0.folder)) }
+        guard !own.contains(where: { busy.contains(Self.key($0.folder)) }) else { return }
+        for shoot in own where mounted.contains(Self.key(shoot.folder)) { await toggle(shoot) }
+        guard !own.contains(where: { mounted.contains(Self.key($0.folder)) }) else { return }
+        for shoot in own { cancelRestart(Self.key(shoot.folder)); saved.removeAll { $0 == Self.key(shoot.folder) } }
+        let known = bookmarkOfFolder.removeValue(forKey: k)  // does not resolve while its disk is away
+        bookmarks.removeAll { $0 == known || Self.resolve($0).map { Self.key($0.url) == k } ?? false }
+        folders.removeAll { Self.key($0) == k }
+        shootsByFolder[k] = nil
+    }
+
+    /// The folder's shoots, without those already listed by a previous folder.
+    public func shoots(in folder: URL) -> [Shoot] {
+        var seen = Set<String>()
+        for f in folders {
+            let list = (shootsByFolder[Self.key(f)] ?? []).filter { seen.insert(Self.key($0.folder)).inserted }
+            if Self.key(f) == Self.key(folder) { return list }
+        }
+        return []
+    }
+
+    /// Mounts every listed shoot that is not mounted yet.
+    public func mountAll() async {
+        for shoot in shoots where !mounted.contains(Self.key(shoot.folder)) { await toggle(shoot) }
     }
 
     public func toggle(_ shoot: Shoot) async {
@@ -531,16 +589,17 @@ public final class AppState: ObservableObject {
     /// silently and kept for a later replug).
     public func restore() async {
         try? await manager.cleanStaleMounts()
-        if folder == nil { folder = resolveLastFolder() }
-        if folder != nil { rescan() }
+        resolveFolders()
+        for f in folders { rescan(f) }
         await remount(saved)
     }
 
     public func volumeDidMount(_ volume: URL) async {
         let prefix = Self.prefix(volume)
-        if folder == nil { folder = resolveLastFolder() }
-        if let folder, Self.key(folder).hasPrefix(prefix) { rescan() }
+        resolveFolders()
+        for f in folders where Self.prefix(f).hasPrefix(prefix) { rescan(f) }
         await remount(saved.filter { $0.hasPrefix(prefix) })
+        await mountPendingProjectShoots()
         if alert == Self.unplugAlert(volume) { alert = nil }
     }
 
@@ -562,6 +621,111 @@ public final class AppState: ObservableObject {
         for k in affected where !still.contains(k) { gyro?.shootUnmounted(folder: k) }
     }
 
+    // MARK: Open Resolve project
+
+    /// Mounts the shoots of the project open in Resolve. Nothing is ever unmounted.
+    @Published public var followsOpenProject = true {
+        didSet {
+            defaults.set(followsOpenProject, forKey: Key.followsOpenProject)
+            if !followsOpenProject { followedProject = nil; pendingProjectMounts = [] }
+        }
+    }
+
+    /// One check. Acts only when another project is open than at the previous check, so a shoot unmounted by
+    /// hand stays unmounted. `runner` is nil while Resolve is closed.
+    public func followOpenProject(mountRoot: URL, runner: ResolveDesqueeze.Runner?) async {
+        guard followsOpenProject else { return }
+        guard let runner else { followedProject = nil; pendingProjectMounts = []; relinkChecked = []; return }
+        guard !followingProject, !openingResolve, !desqueezing, !waitingForResolveGyro else { return }
+        followingProject = true
+        defer { followingProject = false }
+        guard let output = try? await runner(ResolveOpenProject.script(mountRoot: mountRoot, known: followedProject)),
+              followsOpenProject, case let .open(project, mounts) = ResolveOpenProject.parse(output) else { return }
+        if let mounts { await follow(project, mounts: mounts) }
+        await relinkOfflineMedia(of: project, runner: runner)
+    }
+
+    /// Resolve keeps offline what it loaded before the mount: relinks, once per mount, the open project's offline media.
+    private func relinkOfflineMedia(of project: ResolveOpenProject.Identity, runner: ResolveDesqueeze.Runner) async {
+        relinkChecked.formIntersection(mounted)
+        let new = mounted.subtracting(relinkChecked), roots = new.compactMap { mountPoints[$0] }.sorted { $0.path < $1.path }
+        guard !roots.isEmpty, let output = try? await runner(ResolveOpenProject.relinkScript(mounts: roots, project: project)) else { return }
+        let result = ResolveOpenProject.parseRelink(output)
+        if result == .busy { return }
+        relinkChecked.formUnion(new)
+        if case let .done(_, offline) = result, offline > 0 {
+            let notice = String(localized: "\(offline) media of the project “\(project.name)” are still offline in Resolve. Save the project, close it, then open it again.", bundle: L10n.bundle)
+            info = info.map { $0 + "\n\n" + notice } ?? notice
+        }
+    }
+
+    private func follow(_ project: ResolveOpenProject.Identity, mounts: [ResolveOpenProject.Mount]) async {
+        followedProject = project
+        relinkChecked = []
+        projects.reloadReceipts()
+        // The linked shoots first, whatever folder they are in; the media then tell the others, and find a
+        // shoot moved to another disk by the name of its mount.
+        for link in projects.links where link.name == project.name && link.database == project.database {
+            let k = Self.key(URL(fileURLWithPath: link.source, isDirectory: true))
+            guard !mounted.contains(k), FileManager.default.fileExists(atPath: k), let shoot = shoot(at: k) else { continue }
+            await toggle(shoot)
+        }
+        pendingProjectMounts = mounts
+        await mountPendingProjectShoots()
+        if !pendingProjectMounts.isEmpty {
+            let list = pendingProjectMounts.map { String(localized: "“\($0.name)”", bundle: L10n.bundle) }.joined(separator: ", ")
+            let notice = String(localized: "The project “\(project.name)” uses \(list), not found in your folders. Plug in the disk or add the folder: it will be mounted automatically.", bundle: L10n.bundle)
+            info = info.map { $0 + "\n\n" + notice } ?? notice
+        }
+    }
+
+    /// Gives the shoot the project link of a folder of the same name that no longer exists, when `accept` confirms
+    /// it is the same shoot. Several candidates with different projects are left alone.
+    private func moveLink(to shoot: Shoot, where accept: (ResolveProjectStore.Link) -> Bool) {
+        let found = projects.links.filter {
+            ($0.source as NSString).lastPathComponent == shoot.folder.lastPathComponent
+                && !FileManager.default.fileExists(atPath: $0.source) && accept($0)
+        }
+        guard let link = found.first,
+              found.allSatisfy({ $0.name == link.name && $0.database == link.database }) else { return }
+        projects.move(link, to: Self.key(shoot.folder))
+    }
+
+    /// Mounts the shoots the open project still needs, as far as they are listed. Called again when a disk or a
+    /// folder is added. A name shared by several shoots is left to the user.
+    private func mountPendingProjectShoots() async {
+        func fold(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.lowercased() }
+        // Plain names first: a second shoot of the same name gets the disk name as a suffix.
+        for need in pendingProjectMounts.sorted(by: { ($0.name.count, $0.name) < ($1.name.count, $1.name) }) {
+            let name = need.name
+            let inUse = Set(mounted.compactMap { mountPoints[$0].map { fold($0.lastPathComponent) } })
+            if !inUse.contains(fold(name)) {
+                let matches = shoots.filter {
+                    guard !mounted.contains(Self.key($0.folder)), need.matches($0) else { return false }
+                    let plain = MountPaths.sanitize($0.name)
+                    let suffixed = "\(plain) (\(MountPaths.sanitize($0.volumeName, fallback: "disque")))"
+                    return fold(name) == fold(plain) || (inUse.contains(fold(plain)) && fold(name) == fold(suffixed))
+                }
+                guard matches.count == 1, let shoot = matches.first else { continue }
+                await toggle(shoot)
+                guard mounted.contains(Self.key(shoot.folder)) else { continue }
+            }
+            if let k = mounted.first(where: { mountPoints[$0].map { fold($0.lastPathComponent) } == fold(name) }),
+               let shoot = resolveShoots[k]?.shoot, need.matches(shoot), let project = followedProject {
+                moveLink(to: shoot) { $0.name == project.name && $0.database == project.database }
+            }
+            pendingProjectMounts.removeAll { $0.name == name }
+        }
+    }
+
+    private var followedProject: ResolveOpenProject.Identity?
+    private var pendingProjectMounts: [ResolveOpenProject.Mount] = []
+    private var followingProject = false
+    /// Mounted shoots whose offline media were already relinked in the followed project.
+    private var relinkChecked: Set<String> = []
+    private var mountListings: [String: Task<[String], Never>] = [:]
+    private var bookmarkOfFolder: [String: Data] = [:]
+
     // MARK: Private
 
     private var saved: [String] {
@@ -577,7 +741,7 @@ public final class AppState: ObservableObject {
         for d in ["/var/", "/tmp/", "/etc/"] where p.hasPrefix("/private" + d) { p.removeFirst("/private".count) }
         return p
     }
-    static func prefix(_ volume: URL) -> String {
+    nonisolated static func prefix(_ volume: URL) -> String {
         let p = key(volume)
         return p.hasSuffix("/") ? p : p + "/"
     }
@@ -591,24 +755,64 @@ public final class AppState: ObservableObject {
         String(localized: "Disk “\(volume.standardizedFileURL.lastPathComponent)” was unplugged", bundle: L10n.bundle)
     }
 
-    private func resolveLastFolder() -> URL? {
-        guard let data = defaults.data(forKey: Key.lastFolder) else { return nil }
-        var stale = false
-        // Keep the bookmark when resolution fails: the disk may just be unplugged.
-        guard let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
-                                 relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
-        if stale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
-            defaults.set(fresh, forKey: Key.lastFolder)
-        }
-        return url
+    private var bookmarks: [Data] {
+        get { defaults.array(forKey: Key.folders) as? [Data] ?? [] }
+        set { defaults.set(newValue, forKey: Key.folders) }
     }
 
-    private func rescan() {
-        guard let folder else { return }
+    private static func bookmark(_ url: URL) -> Data? {
+        try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    private static func resolve(_ bookmark: Data) -> (url: URL, stale: Bool)? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        return (url, stale)
+    }
+
+    /// First launch with several folders: the single folder of earlier versions, then the shoots still mounted
+    /// from folders chosen before it, which that list no longer showed.
+    private func migrateSingleFolder() {
+        guard defaults.object(forKey: Key.folders) == nil else { return }
+        var list: [Data] = []
+        var root: String?
+        if let last = defaults.data(forKey: Key.lastFolder) {
+            list.append(last)
+            root = Self.resolve(last).map { Self.key($0.url) }
+        }
+        for path in saved where path != root && !(root.map { path.hasPrefix($0 + "/") } ?? false) {
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            guard (try? scan(url))?.contains(where: { Self.key($0.folder) == path }) == true,
+                  let data = Self.bookmark(url) else { continue }  // gone, or no clips anymore
+            list.append(data)
+        }
+        if !list.isEmpty { bookmarks = list }
+    }
+
+    /// Lists the folders whose bookmark resolves. The others are kept: their disk may just be unplugged.
+    private func resolveFolders() {
+        var known = Dictionary(folders.map { (Self.key($0), $0) }, uniquingKeysWith: { a, _ in a })
+        var list: [URL] = []
+        let stored = bookmarks
+        let fresh = stored.map { data -> Data in
+            guard let (url, stale) = Self.resolve(data) else { return data }
+            if !list.contains(where: { Self.key($0) == Self.key(url) }) { list.append(known.removeValue(forKey: Self.key(url)) ?? url) }
+            let current = stale ? Self.bookmark(url) ?? data : data
+            bookmarkOfFolder[Self.key(url)] = current
+            return current
+        }
+        if fresh != stored { bookmarks = fresh }
+        // A folder listed in this session stays while its disk is away.
+        for f in folders where known[Self.key(f)] != nil { list.append(f) }
+        if list != folders { folders = list }
+    }
+
+    private func rescan(_ folder: URL) {
         do {
-            shoots = try scan(folder)
+            shootsByFolder[Self.key(folder)] = try scan(folder)
         } catch {
-            shoots = []
+            shootsByFolder[Self.key(folder)] = []
             alert = String(localized: "Couldn't read folder: \(folder.path)", bundle: L10n.bundle)
         }
     }
@@ -642,6 +846,8 @@ public final class AppState: ObservableObject {
             noteSqueeze(shoot)
             noteSqueezeFixes(shoot, analysis)
             noteCollision(shoot, mountedAt: url)
+            // Moved to another disk: its Resolve project follows (the media paths in Resolve are the same).
+            if let gyro { moveLink(to: shoot) { gyro.hasResults(for: shoot, in: $0.source) } }
             return true
         } catch {
             alert = String(localized: "Couldn't mount “\(shoot.name)”: \(Self.reason(error)).", bundle: L10n.bundle)
@@ -682,9 +888,9 @@ public final class AppState: ObservableObject {
     /// folder when the shoot lies in it, else in the shoot's own folder.
     private func startGyro(_ shoot: Shoot, mountPoint: URL, _ analysis: SqueezeFix.Analysis) {
         guard let gyro else { return }
-        let chosen = folder.flatMap { f in
-            Self.key(shoot.folder).hasPrefix(Self.prefix(f)) || Self.key(shoot.folder) == Self.key(f) ? f : nil
-        } ?? shoot.folder
+        // The widest one when several listed folders contain it: the logs may sit next to the shoot.
+        let chosen = folders.filter { Self.prefix(shoot.folder).hasPrefix(Self.prefix($0)) }
+            .min { Self.key($0).count < Self.key($1).count } ?? shoot.folder
         let k = Self.key(shoot.folder)
         Task { [weak self] in
             guard self?.mounted.contains(k) == true else { return }  // unmounted before this task started
@@ -698,6 +904,7 @@ public final class AppState: ObservableObject {
         let k = Self.key(shoot.folder)
         squeezeFactors[k] = .some(analysis.squeeze)
         mountPoints[k] = url
+        mountListings[k] = nil
         resolveShoots[k] = (shoot, analysis.squeezeByName)
     }
 

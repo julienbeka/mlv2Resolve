@@ -73,6 +73,17 @@ final class LogMatcherTests: XCTestCase {
         XCTAssertEqual(r[1].searchMs, -10000...60000)
     }
 
+    func testLocalSkewFollowsTheNearestClips() throws {
+        // The camera clock drifts by 1 s per clip; a wrong sync among the neighbours does not matter.
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        func clip(_ s: Double) -> ClipTiming { ClipTiming(start: t0.addingTimeInterval(s), frames: 25, fps: 25, width: 1, height: 1, squeeze: 1) }
+        let log = A1Log(url: URL(fileURLWithPath: "/l"), start: t0, rateHz: 1000, gyro: [])
+        var synced = (0..<20).map { i in (clip: clip(Double(i) * 100), log: log, lagMs: i * 100_000 - i * 1000) }
+        synced[11].lagMs = 9_999_000
+        XCTAssertEqual(try XCTUnwrap(LogMatcher.localSkew(at: t0.addingTimeInterval(1000), synced) as Double?), -10, accuracy: 1)
+        XCTAssertNil(LogMatcher.localSkew(at: t0, Array(synced.prefix(2))), "too few clips to be trusted")
+    }
+
     func testEstimateSkewMedian() throws {
         let a = try log("a_mix.bin", offset: 0, seconds: 60)
         // skew = log.start + lag - clip.start

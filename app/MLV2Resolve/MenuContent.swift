@@ -191,15 +191,16 @@ enum MenuActions {
         NSWorkspace.shared.open(root)
     }
 
-    static func chooseFolder(state: AppState) {
+    static func addFolders(state: AppState) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = String(localized: "Choose")
+        panel.allowsMultipleSelection = true
+        panel.prompt = String(localized: "Add")
         NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, let url = panel.url {
-            Task { await state.choose(folder: url) }
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            let urls = panel.urls
+            Task { await state.add(folders: urls) }
         }
     }
 
@@ -297,6 +298,19 @@ struct MenuLabel: View {
 struct MenuContent: View {
     @ObservedObject var state: AppState
 
+    private func shootItems(_ shoots: [Shoot]) -> some View {
+        ForEach(shoots, id: \.folder) { shoot in
+            let on = state.mounted.contains(shoot.folder.standardizedFileURL.path)
+            Button {
+                Task { await state.toggle(shoot) }
+            } label: {
+                if on { Label(shootTitle(shoot), systemImage: "circle.fill").foregroundStyle(.green) }
+                else { Text(shootTitle(shoot)) }
+            }
+            .disabled(state.busy.contains(shoot.folder.standardizedFileURL.path))
+        }
+    }
+
     var body: some View {
         if state.needsFuseT {
             Button("Install FUSE-T…") { AppDelegate.shared?.showOnboarding() }
@@ -310,20 +324,16 @@ struct MenuContent: View {
             Button("ℹ︎ Resolve Tip") { MenuActions.showDetail(info, style: .informational) { state.clearInfo() } }
             Divider()
         }
-        if let folder = state.folder { Text(verbatim: folder.lastPathComponent) } else { Text("No folder chosen") }
-        ForEach(state.shoots, id: \.folder) { shoot in
-            let on = state.mounted.contains(shoot.folder.standardizedFileURL.path)
-            Button {
-                Task { await state.toggle(shoot) }
-            } label: {
-                if on { Label(shootTitle(shoot), systemImage: "circle.fill").foregroundStyle(.green) }
-                else { Text(shootTitle(shoot)) }
-            }
-            .disabled(state.busy.contains(shoot.folder.standardizedFileURL.path))
+        if state.folders.isEmpty { Text("No folder added") }
+        ForEach(state.folders, id: \.self) { folder in
+            Text(verbatim: folder.lastPathComponent)
+            shootItems(state.shoots(in: folder))
         }
         if let gyro = state.gyro { GyroProgressLabel(gyro: gyro) }
         Divider()
-        Button("Choose Folder…") { MenuActions.chooseFolder(state: state) }
+        Button("Add Folder…") { MenuActions.addFolders(state: state) }
+        Button("Mount All") { Task { await state.mountAll() } }
+            .disabled(!state.busy.isEmpty || state.shoots.allSatisfy { state.mounted.contains(GyroSyncCoordinator.key(of: $0)) })
         Button("Create Project") { MenuActions.createProject(state: state) }
             .disabled(state.mounted.isEmpty || state.openingResolve || state.waitingForResolveGyro)
         Button("Link Existing Project…") { MenuActions.linkExisting(state: state) }

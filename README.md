@@ -84,7 +84,7 @@ Use **Smooth Editing** Dual ISO mode while editing and **Grading Quality** befor
 mlv2Resolve syncs the gyro of a SenseFlow A1 with your clips by itself and writes a Gyroflow project for each clip, so
 Resolve's Gyroflow plugin can stabilize the DNGs. No NiYien Tool and no reference clips are needed.
 
-1. Copy the A1 logs (`*_mix.bin`) anywhere in the folder chosen with **Choose Folder…** (the shoot folder, a
+1. Copy the A1 logs (`*_mix.bin`) anywhere in a folder added with **Add Folder…** (the shoot folder, a
    subfolder, or a parent folder shared by several shoots). Logs and MLV files are never modified.
 2. Declare your lenses once in **Settings… → Lenses**: a name and the real focal length in mm (the one Magic
    Lantern writes in the MLV is not reliable). mlv2Resolve computes a distortion-free profile from the focal length.

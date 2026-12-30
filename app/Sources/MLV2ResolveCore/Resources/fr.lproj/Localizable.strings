@@ -52,3 +52,6 @@
 "%@ clips desqueezed in Resolve." = "%@ plans désanamorphosés dans Resolve.";
 
 "Couldn't optimize the gyro log: %@" = "Impossible d’optimiser le journal gyro : %@";
+
+"The project “%@” uses %@, not found in your folders. Plug in the disk or add the folder: it will be mounted automatically." = "Le projet « %@ » utilise %@, introuvable dans vos dossiers. Branchez le disque ou ajoutez le dossier : le montage sera automatique.";
+"%lld media of the project “%@” are still offline in Resolve. Save the project, close it, then open it again." = "%lld médias du projet « %@ » sont encore hors ligne dans Resolve. Enregistrez le projet, fermez-le, puis rouvrez-le.";

@@ -257,6 +257,7 @@ public final class GyroSyncCoordinator: ObservableObject {
         let k = AppState.key(shoot.folder)
         contexts[k] = Context(shoot: shoot, mountPoint: mountPoint, chosenFolder: chosenFolder,
                               squeezeFixes: squeezeFixes)
+        adoptRelocatedDefaults(of: shoot)
         let clips = shoot.clips.compactMap { $0.files.first.map(AppState.key) }
         for c in clips where !isActive(states[c]) { states[c] = .pending }
         await enqueue(k, clips: clips, force: [])
@@ -600,6 +601,27 @@ public final class GyroSyncCoordinator: ObservableObject {
         }
         let refusals = defaults.dictionary(forKey: Key.refusals) ?? [:]
         return refusals[clip] == nil ? former(in: refusals.keys) : nil
+    }
+
+    /// A shoot moved or copied elsewhere keeps its default lens and position. Without them the user would choose
+    /// the lens again, which regenerates every clip (`shootDefaultsChanged`). The former folder no longer exists
+    /// and has results for at least half of the shoot's clips; the one with the most wins, and equally good
+    /// folders with different settings are ignored.
+    private func adoptRelocatedDefaults(of shoot: Shoot) {
+        let k = AppState.key(shoot.folder)
+        let lensIDs = dict(Key.shootLens), positions = dict(Key.shootPosition)
+        guard lensIDs[k] == nil else { return }
+        let names = shoot.clips.compactMap { $0.files.first.map { SqueezeFix.relativeName(of: $0, in: shoot.folder) } }
+        let known = written.union((defaults.dictionary(forKey: Key.refusals) ?? [:]).keys)
+        let formers = lensIDs.keys
+            .filter { $0 != k && lens(id: lensIDs[$0]) != nil && !FileManager.default.fileExists(atPath: $0) }
+            .map { old in (folder: old, matches: names.filter { known.contains(old + "/" + $0) }.count) }
+        guard let most = formers.map(\.matches).max(), most > 0, most * 2 >= names.count else { return }
+        let best = formers.filter { $0.matches == most }.map(\.folder)
+        guard let old = best.first,
+              best.allSatisfy({ lensIDs[$0] == lensIDs[old] && positions[$0] == positions[old] }) else { return }
+        setEntry(Key.shootLens, k, lensIDs[old])
+        if positions[k] == nil, let position = positions[old] { setEntry(Key.shootPosition, k, position) }
     }
 
     /// The folder a moved clip was in, matching `root` (the chosen folder): `former` minus the clip's path below `root`.

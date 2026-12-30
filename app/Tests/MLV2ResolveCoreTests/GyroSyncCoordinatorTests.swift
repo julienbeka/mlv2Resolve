@@ -281,6 +281,40 @@ final class GyroSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(after, before, "Moving the folder must not repeat motion analysis")
     }
 
+    func testMovedFolderKeepsShootLensAndPositionSoNothingIsRegenerated() async throws {
+        let a = try makeClip("A001", atSecond: 10)
+        try makeLog("t1", atSecond: 0)
+        let gate = MotionGate()
+        let c = coordinator(gate: gate)
+        let lens = withLens(c)
+        c.setPosition(.bottom, forShoot: AppState.key(shootDir))
+        await c.shootMounted(shoot([a.clip]), mountPoint: mountPoint, chosenFolder: chosen)
+        c.shootUnmounted(shoot([a.clip]))
+        let before = await gate.calls
+
+        let moved = tmp.appendingPathComponent("elsewhere/rushes renamed", isDirectory: true)
+        try FileManager.default.createDirectory(at: moved.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: chosen, to: moved)
+        let day1 = moved.appendingPathComponent("Day1", isDirectory: true)
+        let clip = Clip(name: a.clip.name, files: [day1.appendingPathComponent(a.clip.files[0].lastPathComponent)],
+                        bytes: a.clip.bytes)
+        // A shoot of the moved folder's name with other clips has nothing to do with it.
+        let other = Shoot(name: "Other", folder: moved.appendingPathComponent("Other", isDirectory: true), volumeName: "",
+                          clips: [Clip(name: "Z999", files: [moved.appendingPathComponent("Other/Z999.MLV")], bytes: 1)])
+        let c2 = coordinator(gate: gate)
+        await c2.shootMounted(other, mountPoint: mountPoint, chosenFolder: moved)
+        XCTAssertNil(c2.defaultLens(forShoot: AppState.key(other.folder)))
+
+        // No lens is chosen again: choosing one would regenerate every clip.
+        await c2.shootMounted(Shoot(name: "Day1", folder: day1, volumeName: "", clips: [clip]),
+                              mountPoint: mountPoint, chosenFolder: moved)
+        XCTAssertEqual(c2.defaultLens(forShoot: AppState.key(day1))?.id, lens.id)
+        XCTAssertEqual(c2.position(forShoot: AppState.key(day1)), .bottom)
+        XCTAssertEqual(c2.states[AppState.key(clip.files[0])], .synced(r2: 0.9, log: "t1_mix.bin", offsetMs: -10_000))
+        let after = await gate.calls
+        XCTAssertEqual(after, before)
+    }
+
     func testPartialShootReusesSuccessAndAmbiguityButProcessesNewClip() async throws {
         let a = try makeClip("A001", atSecond: 10)
         let b = try makeClip("B001", atSecond: 20)

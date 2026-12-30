@@ -2,6 +2,8 @@
 
 ### Changes in @VERSION@
 
+- **Default lens of moved shoots:** a shoot moved or copied to another folder or disk lost its default lens and sensor position; choosing the lens again regenerated every clip. Both are now found again from the former folder, so synced clips are kept without a new motion analysis.
+
 - **Link an existing Resolve project:** Open Project (and the menu bar) now offers “Link Existing Project…”. It lists the projects of Resolve's current library, folders included, proposes the one named like the mounted footage, links it to the mounted shoots (replacing their previous link) and opens it, offering to add the clips it is missing. Useful when a project was made before, or its link was removed.
 
 - **Moved or copied shoots:** a folder synced by mlv2Resolve, then moved to another folder, disk or Mac, lost its gyro sync history: its .gyroflow files showed as “Existing .gyroflow” (not mlv2Resolve's) and refused clips were analysed again. Synced clips, refusals and per-clip lens and position are now found again from the clip's former location (file name, and the same gyro log for a written .gyroflow), so nothing is recomputed.
@@ -70,6 +72,8 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 ## Français
 
 ### Nouveautés de @VERSION@
+
+- **Objectif par défaut des dossiers déplacés :** un dossier déplacé ou copié vers un autre dossier ou disque perdait son objectif et sa position de capteur par défaut ; choisir à nouveau l’objectif régénérait tous les clips. Les deux sont maintenant retrouvés depuis l’ancien dossier : les clips synchronisés sont conservés sans nouvelle analyse de mouvement.
 
 - **Lier un projet Resolve existant :** Ouvrir projet (et la barre des menus) propose « Lier un projet existant… ». La liste des projets de la bibliothèque Resolve courante, dossiers compris, s'affiche avec en premier celui qui porte le nom des rushes montés ; le projet choisi est lié aux tournages montés (à la place de leur lien précédent) puis ouvert, avec la proposition d'y ajouter les plans manquants. Utile pour un projet créé auparavant ou dont le lien a été supprimé.
 

@@ -2536,6 +2536,7 @@ static const struct fuse_opt_ex mlvfs_opts_ex[] =
     MLVFS_OPTION("--cs5x5",             chroma_smooth,            5, "5x5 chroma smoothing", 0),
     MLVFS_OPTION("--fpm-dir=%s",        fpm_dir,                  0, "Directory with focus pixel maps (.fpm, MLV App format)", 0),
     MLVFS_OPTION("--index-dir=%s",      index_dir,                0, "Directory for MLVFS index (.IDX) files instead of next to the MLV files", 0),
+    MLVFS_OPTION("--index-only",        index_only,               1, "Create the missing index files of --mlv-dir, print the progress and exit without mounting", 0),
     MLVFS_OPTION("--sampling-fix=%s",   sampling_fix,             0, "Per-clip sampling override: <MLV path relative to --mlv-dir>:<sx>x<sy>[,...] (e.g. M25-1745.MLV:3x1)", 0),
     MLVFS_OPTION("--no-focus-pixels",   no_focus_pixels,          1, "Do not fix focus pixels", 0),
     MLVFS_OPTION("--bad-pix",           fix_bad_pixels,           1, "Fix bad pixels (autodetected)", 0),
@@ -2641,6 +2642,10 @@ int main(int argc, char **argv)
         printf("Version: %s\n", VERSION);
         printf("Date:    %s\n", BUILD_DATE);
         res = 0;
+    }
+    else if (mlvfs.index_only && mlvfs.mlv_path != NULL)
+    {
+        res = build_missing_indexes(mlvfs.mlv_path);
     }
     else if (mlvfs.mlv_path != NULL)
     {

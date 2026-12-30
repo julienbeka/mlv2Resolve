@@ -45,6 +45,7 @@ struct mlvfs
     int version;
     char * fpm_dir;
     char * index_dir;
+    int index_only;
     int no_focus_pixels;
     char * sampling_fix; /* --sampling-fix=<MLV name>:<sx>x<sy>[,...]: per-clip override of RAWC's sampling */
 };

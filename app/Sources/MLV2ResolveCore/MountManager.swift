@@ -455,6 +455,8 @@ public struct UmountUnmounter: Unmounter {
     /// Test seam: when set, replaces the real process runner and mount-point check.
     let runner: (@Sendable (String, [String], TimeInterval) -> Int32?)?
     let mountCheck: (@Sendable (URL) -> Bool)?
+    /// Processes with a file or folder open on the volume (nil: cannot be told).
+    let users: @Sendable (URL) -> Set<pid_t>?
 
     public init(umountTimeout: TimeInterval = 5, forceTimeout: TimeInterval = 10) {
         self.init(umountTimeout: umountTimeout, forceTimeout: forceTimeout, runner: nil, mountCheck: nil)
@@ -462,20 +464,44 @@ public struct UmountUnmounter: Unmounter {
 
     init(umountTimeout: TimeInterval = 5, forceTimeout: TimeInterval = 10,
          runner: (@Sendable (String, [String], TimeInterval) -> Int32?)?,
-         mountCheck: (@Sendable (URL) -> Bool)?) {
+         mountCheck: (@Sendable (URL) -> Bool)?,
+         users: @escaping @Sendable (URL) -> Set<pid_t>? = Self.processes(using:)) {
+        self.users = users
         self.umountTimeout = umountTimeout
         self.forceTimeout = forceTimeout
         self.runner = runner
         self.mountCheck = mountCheck
     }
 
+    /// The user's processes with an open file, a mapped file or their working directory on the volume of `path`.
+    static func processes(using path: URL) -> Set<pid_t>? {
+        var pids = [pid_t](repeating: 0, count: 4096)
+        let bytes = proc_listpidspath(UInt32(PROC_ALL_PIDS), 0, path.path,
+                                      UInt32(PROC_LISTPIDSPATH_PATH_IS_VOLUME | PROC_LISTPIDSPATH_EXCLUDE_EVTONLY),
+                                      &pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        guard bytes >= 0 else { return nil }
+        return Set(pids.prefix(Int(bytes) / MemoryLayout<pid_t>.stride).filter { $0 > 0 })
+    }
+
     public func unmount(_ path: URL, force: Bool) throws {
         guard isMountPoint(path) else { return }
         if !force {
             // Polite only: a volume with open files (Resolve) stays mounted.
-            _ = run("/sbin/umount", [path.path], timeout: umountTimeout)
-            if isMountPoint(path) { throw MountError.unmountFailed(path) }
-            return
+            // macOS sometimes refuses for a few seconds after heavy reading although no file is open. The volume
+            // stays mounted only if a program really uses it; this app's own reads (a thumbnail) are waited for.
+            for attempt in 1...3 {
+                let status = run("/sbin/umount", [path.path], timeout: umountTimeout)
+                if !isMountPoint(path) { return }
+                guard status != nil, let users = users(path) else { break } // server not answering, or unknown
+                if users.isEmpty {
+                    _ = run("/sbin/umount", ["-f", path.path], timeout: forceTimeout)
+                    if !isMountPoint(path) { return }
+                    break
+                }
+                guard users == [getpid()], attempt < 3 else { break }
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+            throw MountError.unmountFailed(path)
         }
         _ = run("/sbin/umount", ["-f", path.path], timeout: forceTimeout)
         if isMountPoint(path) { throw MountError.unmountFailed(path) }

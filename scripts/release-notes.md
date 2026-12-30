@@ -2,6 +2,8 @@
 
 ### Changes in @VERSION@
 
+- **First mount of a large shoot:** the clips are now indexed before the shoot is mounted, with the progress shown in its row. Until now the mount stopped answering during that work, and macOS could show “Server connections interrupted”.
+- **Unmounting right after mounting:** the app no longer blocks its own unmount. It lists every mounted clip for the Resolve menu script, which takes minutes on a large shoot; that listing is now stopped first. When macOS still refuses although no program has a file open, the volume is unmounted anyway; it stays mounted while Resolve or another app uses it.
 - **Several folders:** Add Folder… (which replaces Choose Folder…, and accepts a multiple selection) keeps a list of folders instead of a single one. Shoots are grouped by folder in the window and the menu, with Mount All; the minus button takes a folder off the list and unmounts its shoots, without touching the files. The current folder is kept, and shoots still mounted from earlier folders are listed again.
 
 - **Shoots of the open Resolve project:** when a project is opened in Resolve, mlv2Resolve mounts the shoots it uses, from the project's link and its media paths, including a shoot moved to another disk under the same name if its folder is listed. If a shoot is missing, it says so and mounts it once its disk or folder is added. Nothing is unmounted automatically. Requires Resolve Studio with external scripting set to Local; can be turned off in Settings.
@@ -89,6 +91,8 @@ Source (GPL-3.0-or-later): https://github.com/@REPO@/tree/@TAG@
 
 ### Nouveautés de @VERSION@
 
+- **Premier montage d’un gros tournage :** les plans sont désormais indexés avant le montage, avec la progression affichée sur la ligne du tournage. Jusqu’ici, le montage ne répondait plus pendant ce travail et macOS pouvait afficher « Connexions au serveur interrompues ».
+- **Démontage juste après un montage :** l’app ne bloque plus son propre démontage. Elle liste tous les plans montés pour le script du menu Resolve, ce qui dure plusieurs minutes sur un gros tournage ; cette lecture est désormais arrêtée d’abord. Si macOS refuse encore alors qu’aucun programme n’a de fichier ouvert, le volume est quand même démonté ; il reste monté tant que Resolve ou une autre app l’utilise.
 - **Plusieurs dossiers :** Ajouter un dossier… (qui remplace Choisir un dossier… et accepte une sélection multiple) conserve une liste de dossiers au lieu d’un seul. Les tournages sont regroupés par dossier dans la fenêtre et le menu, avec Tout monter ; le bouton moins retire un dossier de la liste et démonte ses tournages, sans toucher aux fichiers. Le dossier actuel est conservé, et les tournages encore montés depuis d’anciens dossiers sont de nouveau listés.
 
 - **Tournages du projet Resolve ouvert :** à l’ouverture d’un projet dans Resolve, mlv2Resolve monte les tournages qu’il utilise, d’après le lien du projet et les chemins de ses médias, y compris un tournage déplacé sur un autre disque sous le même nom si son dossier est dans la liste. S’il manque un tournage, l’app l’indique et le monte dès que son disque ou son dossier est ajouté. Rien n’est démonté automatiquement. Nécessite Resolve Studio avec les scripts externes réglés sur Local ; désactivable dans les réglages.

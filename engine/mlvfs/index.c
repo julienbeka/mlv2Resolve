@@ -27,6 +27,7 @@
 #include "raw.h"
 #include "mlv.h"
 #include <limits.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include "mlvfs.h"
 
@@ -396,7 +397,7 @@ void build_index(const char *base_filename, FILE **chunk_files, uint32_t chunk_c
     }
 
     mlv_xref_hdr_t *index = make_index(chunk_files, chunk_count);
-    save_index(base_filename, &main_header, chunk_count, index);
+    if (index) save_index(base_filename, &main_header, chunk_count, index);
 
     free(index);
 }
@@ -520,6 +521,61 @@ mlv_xref_hdr_t *get_new_index(const char *base_filename)
     close_chunks(chunk_files, chunk_count);
 
     return index;
+}
+
+int build_missing_indexes(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+    {
+        int err = errno;
+        err_printf("opendir('%s') error: %s\n", dir, strerror(err));
+        return 1;
+    }
+
+    char **paths = NULL;
+    int count = 0, allocated = 0;
+    struct dirent *e;
+    while ((e = readdir(d)))
+    {
+        size_t len = strlen(e->d_name);
+        /* "._x" files hold extended attributes on exFAT disks: not clips */
+        if (len < 5 || !strncmp(e->d_name, "._", 2)) continue;
+        if (strcmp(e->d_name + len - 4, ".MLV") && strcmp(e->d_name + len - 4, ".mlv")) continue;
+
+        size_t n = strlen(dir) + len + 2;
+        char *path = malloc(n);
+        if (!path) break;
+        snprintf(path, n, "%s/%s", dir, e->d_name);
+        mlv_xref_hdr_t *known = load_index(path);
+        if (known)
+        {
+            free(known);
+            free(path);
+            continue;
+        }
+        if (count == allocated)
+        {
+            allocated = allocated ? allocated * 2 : 64;
+            char **grown = realloc(paths, allocated * sizeof(char *));
+            if (!grown) { free(path); break; }
+            paths = grown;
+        }
+        paths[count++] = path;
+    }
+    closedir(d);
+
+    /* one at a time: reading several clips at once is not faster (measured on a USB SSD) */
+    for (int i = 0; i < count; i++)
+    {
+        printf("INDEX %d %d\n", i, count);
+        fflush(stdout);
+        free(force_index(paths[i])); /* a clip that cannot be read is reported and skipped */
+        free(paths[i]);
+    }
+    if (count) printf("INDEX %d %d\n", count, count);
+    free(paths);
+    return 0;
 }
 
 int mlv_get_frame_count(const char *real_path)

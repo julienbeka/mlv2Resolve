@@ -115,7 +115,7 @@ struct MainWindowView: View {
                 Spacer()
                 Button { Task { await state.remove(folder: folder) } } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.borderless)
-                    .disabled(shoots.contains { state.busy.contains(GyroSyncCoordinator.key(of: $0)) })
+                    .disabled(shoots.contains { state.isBusy($0) })
                     .help("Remove from the list and unmount its shoots. Files are kept.")
                     .accessibilityLabel("Remove Folder")
             }
@@ -126,10 +126,19 @@ struct MainWindowView: View {
                     Toggle(isOn: Binding(get: { state.mounted.contains(key) }, set: { _ in Task { await state.toggle(shoot) } })) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(verbatim: shoot.name).fontWeight(.medium)
-                            Text(verbatim: shootTitle(shoot)).font(.caption).foregroundStyle(.secondary)
+                            Group {
+                                if let step = state.preparing[key], step.total > 0 {
+                                    Text("Preparing: \(step.done) of \(step.total) clips").monospacedDigit()
+                                } else {
+                                    Text(verbatim: shootTitle(shoot))
+                                }
+                            }.font(.caption).foregroundStyle(.secondary)
                         }
-                    }.toggleStyle(.switch).disabled(state.busy.contains(key))
-                    if state.busy.contains(key) { ProgressView().controlSize(.small) }
+                    }.toggleStyle(.switch).disabled(state.isBusy(shoot))
+                    if let step = state.preparing[key], step.total > 0 {
+                        ProgressView(value: Double(step.done), total: Double(step.total)).frame(width: 90)
+                            .help("First mount of this shoot: its clips are indexed once.")
+                    } else if state.isBusy(shoot) { ProgressView().controlSize(.small) }
                 }.padding(.vertical, 4)
             }
             if shoots.isEmpty {

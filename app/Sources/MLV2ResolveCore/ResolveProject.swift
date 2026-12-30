@@ -193,6 +193,7 @@ public enum ResolveProject {
     public static func discover(_ shoot: Shoot, mount: URL, corrections: [String: Int], progress: ((Int, Int, String) -> Void)? = nil) -> ShootMedia {
         var media: [Media] = [], warnings: [String] = []
         for (index, clip) in shoot.clips.enumerated() {
+            if Task.isCancelled { break }
             progress?(index, shoot.clips.count, clip.name)
             defer { progress?(index + 1, shoot.clips.count, clip.name) }
             guard let mlv = clip.files.first,

@@ -157,6 +157,79 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(savedMounts, [key(volume.appendingPathComponent("A"))])
     }
 
+    func testShootIsIndexedBeforeItsMount() async throws {
+        try makeShootFolder("A")
+        let (steps, feed) = AsyncStream.makeStream(of: ShootIndexer.Progress.self)
+        let state = AppState(manager: makeManager(), defaults: defaults, scan: ShootScanner.scan, indexer: { _, progress in
+            for await step in steps { progress(step) }
+        })
+        await state.add(folders: [volume])
+        let shoot = try shoot(state, "A")
+        let mounting = Task { await state.toggle(shoot) }
+        feed.yield(.init(done: 1, total: 3))
+        for _ in 0..<200 where state.preparing[key(shoot.folder)]?.total != 3 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(state.preparing[key(shoot.folder)], .init(done: 1, total: 3))
+        XCTAssertTrue(state.isBusy(shoot))
+        XCTAssertTrue(launcher.processes.isEmpty)
+        feed.finish()
+        await mounting.value
+        XCTAssertEqual(launcher.processes.count, 1)
+        XCTAssertEqual(state.mounted.count, 1)
+        XCTAssertFalse(state.isBusy(shoot))
+    }
+
+    func testUnplugDuringPreparationDoesNotMount() async throws {
+        try makeShootFolder("A")
+        let state = AppState(manager: makeManager(), defaults: defaults, scan: ShootScanner.scan, indexer: { _, _ in
+            try? await Task.sleep(for: .seconds(30))
+        })
+        await state.add(folders: [volume])
+        let shoot = try shoot(state, "A")
+        let mounting = Task { await state.toggle(shoot) }
+        for _ in 0..<200 where state.preparing.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        await state.toggle(shoot) // ignored while it is prepared
+        await state.volumeWillUnmount(volume)
+        await mounting.value
+        XCTAssertTrue(launcher.processes.isEmpty)
+        XCTAssertTrue(state.mounted.isEmpty)
+        XCTAssertTrue(state.preparing.isEmpty)
+    }
+
+    func testIndexerReadsEngineProgressAndStopsWhenCancelled() async throws {
+        XCTAssertEqual(ShootIndexer.parse("INDEX 0 136"), .init(done: 0, total: 136))
+        XCTAssertNil(ShootIndexer.parse("INDEX 5 2"))
+        XCTAssertNil(ShootIndexer.parse("other"))
+        try makeShootFolder("A")
+        let engine = tmp.appendingPathComponent("engine.sh")
+        try "#!/bin/sh\necho INDEX 0 2\necho INDEX 1 2\nexec sleep 30\n".write(to: engine, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: engine.path)
+        let shoot = try XCTUnwrap(try ShootScanner.scan(volume).first)
+        let seen = Locked<[ShootIndexer.Progress]>([])
+        let run = ShootIndexer.engine(mlvfs: engine, indexDir: tmp)
+        let task = Task { await run(shoot) { step in seen.mutate { $0.append(step) } } }
+        for _ in 0..<1000 where seen.get().count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(seen.get(), [.init(done: 0, total: 2), .init(done: 1, total: 2)])
+        let start = ContinuousClock.now
+        task.cancel()
+        await task.value
+        XCTAssertLessThan(start.duration(to: .now), .seconds(5))
+    }
+
+    func testListingOfMountedClipsStopsWhenCancelled() async throws {
+        let a = try makeShootFolder("A")
+        for i in 2...9 { try Data().write(to: a.appendingPathComponent("A00\(i).MLV")) }
+        let shoot = try XCTUnwrap(try ShootScanner.scan(volume).first), mount = mountRoot!
+        let seen = Locked(0)
+        await Task.detached {
+            _ = ResolveProject.discover(shoot, mount: mount, corrections: [:]) { done, _, _ in
+                if done == 0 { seen.mutate { $0 += 1 } }
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }.value
+        XCTAssertGreaterThan(shoot.clips.count, 1)
+        XCTAssertEqual(seen.get(), 1)
+    }
+
     func testReplugRemounts() async throws {
         try makeShootFolder("A")
         let manager = makeManager()

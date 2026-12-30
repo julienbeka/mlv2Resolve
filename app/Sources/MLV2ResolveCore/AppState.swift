@@ -50,6 +50,10 @@ public final class AppState: ObservableObject {
     @Published public var needsFuseT = false
     /// Folder keys with a mount/unmount from `toggle` in flight.
     @Published public private(set) var busy: Set<String> = []
+    /// Shoots whose clips are being indexed before their mount, by folder key (total 0: nothing to index so far).
+    @Published public private(set) var preparing: [String: ShootIndexer.Progress] = [:]
+    private var preparations: [String: Task<Void, Never>] = [:]
+    private let indexer: ShootIndexer.Run?
     /// Non-error hint (e.g. anamorphic pixel aspect), shown once per shoot per session.
     @Published public private(set) var info: String?
     /// Applied on the next mount.
@@ -140,6 +144,8 @@ public final class AppState: ObservableObject {
     private let projectProbeRunner: ResolveDesqueeze.Runner?
     private var resolveShoots: [String: (shoot: Shoot, corrections: [String: Int])] = [:]
     private var projectMenuTask: Task<Void, Never>?
+    /// Listings of the mounted clips under way for the Resolve menu script, superseded ones included.
+    private var menuScans: [UUID: Task<Void, Never>] = [:]
     private enum ProjectMenuAction { case create, open(ResolveProjectStore.Link), idle }
     private var projectMenuAction: ProjectMenuAction = .create
     /// Where the Resolve menu script is written (nil: never written, e.g. in tests).
@@ -159,7 +165,9 @@ public final class AppState: ObservableObject {
                 projectRunnerFactory: ProjectRunnerFactory? = nil,
                 projectProbeRunner: ResolveDesqueeze.Runner? = nil,
                 prepareProjectPresets: (([ResolvePresets.Sizing]) -> ResolvePresets.Preparation)? = nil,
-                projectReceiptsURL: URL? = nil) {
+                projectReceiptsURL: URL? = nil,
+                indexer: ShootIndexer.Run? = nil) {
+        self.indexer = indexer
         self.projectReceiptsURL = projectReceiptsURL
         self.projects = ResolveProjectStore(defaults: defaults, receiptsURL: projectReceiptsURL)
         let savedFPS = defaults.double(forKey: "resolveTimelineFrameRate")
@@ -228,7 +236,7 @@ public final class AppState: ObservableObject {
         let k = Self.key(folder)
         let others = Set(folders.filter { Self.key($0) != k }.flatMap { shootsByFolder[Self.key($0)] ?? [] }.map { Self.key($0.folder) })
         let own = (shootsByFolder[k] ?? []).filter { !others.contains(Self.key($0.folder)) }
-        guard !own.contains(where: { busy.contains(Self.key($0.folder)) }) else { return }
+        guard !own.contains(where: { isBusy($0) }) else { return }
         for shoot in own where mounted.contains(Self.key(shoot.folder)) { await toggle(shoot) }
         guard !own.contains(where: { mounted.contains(Self.key($0.folder)) }) else { return }
         for shoot in own { cancelRestart(Self.key(shoot.folder)); saved.removeAll { $0 == Self.key(shoot.folder) } }
@@ -255,11 +263,12 @@ public final class AppState: ObservableObject {
 
     public func toggle(_ shoot: Shoot) async {
         let k = Self.key(shoot.folder)
-        guard !busy.contains(k) else { return }
+        guard !isBusy(shoot) else { return }
         busy.insert(k)
         defer { busy.remove(k) }
         cancelRestart(k)
         if mounted.contains(k) {
+            let stopped = await stopMenuScans()
             do {
                 try await manager.unmount(shoot)
                 mounted.remove(k)
@@ -268,6 +277,7 @@ public final class AppState: ObservableObject {
             } catch {
                 alert = Self.busyAlert([shoot.name])
             }
+            if stopped { refreshProjectMenuScript() }
         } else {
             if await mount(shoot), !saved.contains(k) { saved.append(k) }
         }
@@ -275,11 +285,16 @@ public final class AppState: ObservableObject {
 
     /// Unmounts every mounted shoot, whatever folder it came from.
     public func unmountAll() async {
+        cancelPreparations()
+        var stopped = false
+        defer { if stopped { refreshProjectMenuScript() } }
         // Pending relaunches of crashed engines are abandoned: the user wants everything off.
         for k in Array(restartTasks.keys) { cancelRestart(k); saved.removeAll { $0 == k } }
         var failed: [String] = []
         for shoot in await manager.mounted.keys {
             let k = Self.key(shoot.folder)
+            // Each time: the previous unmount refreshed the menu script, which lists the shoots still mounted.
+            if await stopMenuScans() { stopped = true }
             do {
                 try await manager.unmount(shoot)
                 mounted.remove(k)
@@ -338,7 +353,7 @@ public final class AppState: ObservableObject {
             guard let progressID else { return }
             Task { @MainActor [weak self] in self?.publishProjectProgress(progress, id: progressID) }
         }
-        let result = await Task.detached {
+        let work = Task.detached {
             let refreshed = snapshot.enumerated().map { index, entry in
                 let (key, shoot, mount, corrections) = entry
                 emit(.init(fraction: 0.05 * Double(index) / Double(max(1, snapshot.count)),
@@ -358,7 +373,11 @@ public final class AppState: ObservableObject {
                 completed += shoot.clips.count
                 return (key, media)
             }
-        }.value
+        }
+        let scanID = UUID()
+        if progressID == nil { menuScans[scanID] = Task { _ = await work.value } }
+        let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        menuScans[scanID] = nil
         if let progressID {
             publishProjectProgress(.init(fraction: 0.6, task: ResolveProject.text("Preparing Resolve scripts and presets…", "Préparation des scripts et préréglages Resolve…")), id: progressID)
         }
@@ -516,6 +535,17 @@ public final class AppState: ObservableObject {
         return links.first
     }
 
+    /// Stops listing the mounted clips: a clip folder being read keeps its volume from unmounting.
+    /// True when a listing was stopped (the menu script is then to be refreshed after the unmount).
+    private func stopMenuScans() async -> Bool {
+        let menu = projectMenuTask, scans = Array(menuScans.values)
+        projectMenuTask = nil
+        menu?.cancel()
+        await menu?.value  // it may not have started listing yet
+        for scan in scans { await scan.value }
+        return menu != nil || !scans.isEmpty
+    }
+
     private func refreshProjectMenuScript() {
         guard let dir = resolveScriptsDir else { return }
         projectMenuTask?.cancel()
@@ -606,6 +636,7 @@ public final class AppState: ObservableObject {
     public func volumeWillUnmount(_ volume: URL) async {
         let prefix = Self.prefix(volume)
         for k in Array(restartTasks.keys) where k.hasPrefix(prefix) { cancelRestart(k) }
+        cancelPreparations(under: prefix) // its open files would keep the disk from ejecting
         let affected = mounted.filter { $0.hasPrefix(prefix) }
         guard !affected.isEmpty else { return }
         // Drop them first so exit events during the unplug are not reported as crashes.
@@ -832,11 +863,41 @@ public final class AppState: ObservableObject {
         return (try? scan(url))?.first { Self.key($0.folder) == path }
     }
 
+    /// A mount, an unmount or the preparation of a mount is in flight.
+    public func isBusy(_ shoot: Shoot) -> Bool {
+        let k = Self.key(shoot.folder)
+        return busy.contains(k) || preparing[k] != nil
+    }
+
+    /// Indexes the clips the engine does not know yet. False: do not mount (stopped, or already in progress).
+    private func prepareIndex(of shoot: Shoot) async -> Bool {
+        guard let indexer else { return true }
+        let k = Self.key(shoot.folder)
+        guard preparing[k] == nil else { return false }
+        preparing[k] = .init(done: 0, total: 0)
+        let task = Task {
+            await indexer(shoot) { [weak self] step in
+                Task { @MainActor in if self?.preparing[k] != nil { self?.preparing[k] = step } }
+            }
+        }
+        preparations[k] = task
+        await task.value
+        preparations[k] = nil
+        preparing[k] = nil
+        return !task.isCancelled
+    }
+
+    /// Stops the preparations under way; their shoots are not mounted.
+    public func cancelPreparations(under prefix: String = "") {
+        for (k, task) in preparations where k.hasPrefix(prefix) { task.cancel() }
+    }
+
     @discardableResult
     private func mount(_ shoot: Shoot) async -> Bool {
         do {
             // Headers read once per mount, off the main actor; the engine, the info line, the Resolve
             // factor and the gyro sync all use this one result.
+            guard await prepareIndex(of: shoot) else { return false }
             let analysis = await SqueezeFix.analyzeDetached(shoot)
             let url = try await manager.mount(shoot, mode: mode, fixBadPixels: fixBadPixels,
                                               fixFocusPixels: fixFocusPixels, samplingFixes: analysis.fixes)
@@ -966,6 +1027,7 @@ public final class AppState: ObservableObject {
         guard saved.contains(k), !mounted.contains(k) else { return }
         guard FileManager.default.fileExists(atPath: k) else { crashes[k] = nil; return }
         do {
+            guard await prepareIndex(of: shoot) else { return }
             let analysis = await SqueezeFix.analyzeDetached(shoot)
             let url = try await manager.mount(shoot, mode: mode, fixBadPixels: fixBadPixels, fixFocusPixels: fixFocusPixels,
                                               samplingFixes: analysis.fixes)

@@ -67,7 +67,8 @@ final class AppCore {
                          },
                          projectProbeRunner: ResolveDesqueeze.fuscriptRunner(timeout: 2),
                          prepareProjectPresets: { ResolvePresets.prepare(sizing: $0) },
-                         projectReceiptsURL: AppDataPaths.support.appendingPathComponent("resolve-project-links.log"))
+                         projectReceiptsURL: AppDataPaths.support.appendingPathComponent("resolve-project-links.log"),
+                         indexer: ShootIndexer.engine(mlvfs: mlvfs, indexDir: indexDir, logDir: EngineLog.defaultDirectory))
     }
 
     /// Once FUSE-T is ready: observe disks, then restore the previous session.
@@ -110,6 +111,7 @@ final class AppCore {
     /// list so the next launch remounts the same shoots. Async so the main
     /// thread stays free (nothing here may block it); callers bound it.
     func shutdown() async {
+        state.cancelPreparations()
         await manager.unmountAll(force: true) // quitting: Resolve may still hold files
     }
 }

@@ -33,6 +33,10 @@ extern char *mlvfs_index_dir;
 
 mlv_xref_hdr_t *get_index(const char *base_filename);
 
+/* Creates the index of every clip of dir that has none yet, printing "INDEX <done> <total>" before each one
+ * and at the end (nothing when all are indexed). Returns 0, or 1 when dir cannot be read. */
+int build_missing_indexes(const char *dir);
+
 //Retrieves the index without using an IDX file
 mlv_xref_hdr_t *get_new_index(const char *base_filename);
 

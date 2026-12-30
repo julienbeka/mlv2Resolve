@@ -3323,6 +3323,40 @@
           }
         }
       }
+    },
+    "Preparing: %lld of %lld clips": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing: %1$lld of %2$lld clips"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparation : %1$lld plans sur %2$lld"
+          }
+        }
+      }
+    },
+    "First mount of this shoot: its clips are indexed once.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First mount of this shoot: its clips are indexed once."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premier montage de ce tournage : ses plans sont indexés une seule fois."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

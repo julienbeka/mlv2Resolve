@@ -467,6 +467,47 @@ final class MountManagerTests: XCTestCase {
         XCTAssertEqual(calls.list[0].1, ["-f", "/tmp/x-mount"])
     }
 
+    /// macOS refuses the polite unmount; only `umount -f` works.
+    private func refusedUnmount(users: @escaping @Sendable (URL) -> Set<pid_t>?) -> (calls: [[String]], error: Error?) {
+        let calls = Locked<[[String]]>([]), up = Locked(true)
+        let u = UmountUnmounter(runner: { _, args, _ in
+            calls.mutate { $0.append(args) }
+            if args.first == "-f" { up.mutate { $0 = false }; return 0 }
+            return 1
+        }, mountCheck: { _ in up.get() }, users: users)
+        do { try u.unmount(URL(fileURLWithPath: "/tmp/x-mount"), force: false); return (calls.get(), nil) }
+        catch { return (calls.get(), error) }
+    }
+
+    func testRefusedUnmountIsForcedOnlyWhenNobodyUsesTheVolume() {
+        let free = refusedUnmount { _ in [] }
+        XCTAssertNil(free.error)
+        XCTAssertEqual(free.calls, [["/tmp/x-mount"], ["-f", "/tmp/x-mount"]])
+
+        for users in [Set<pid_t>([1]), [1, getpid()], nil] {
+            let busy = refusedUnmount { _ in users }
+            XCTAssertNotNil(busy.error)
+            XCTAssertEqual(busy.calls, [["/tmp/x-mount"]])
+        }
+    }
+
+    func testRefusedUnmountWaitsForOwnReads() {
+        let checks = Locked(0)
+        let r = refusedUnmount { _ in checks.mutate { $0 += 1 }; return checks.get() == 1 ? [getpid()] : [] }
+        XCTAssertNil(r.error)
+        XCTAssertEqual(r.calls, [["/tmp/x-mount"], ["/tmp/x-mount"], ["-f", "/tmp/x-mount"]])
+        XCTAssertEqual(refusedUnmount { _ in [getpid()] }.calls.count, 3)
+    }
+
+    func testProcessesUsingAVolumeSeeOpenFiles() throws {
+        let file = root.appendingPathComponent("open")
+        try Data([1]).write(to: file)
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        XCTAssertTrue(try XCTUnwrap(UmountUnmounter.processes(using: root)).contains(getpid()))
+        XCTAssertNil(UmountUnmounter.processes(using: root.appendingPathComponent("missing")))
+    }
+
     func testRealIsMountPointIgnoresSymlinks() throws {
         let u = UmountUnmounter()
         XCTAssertTrue(u.isMountPoint(URL(fileURLWithPath: "/")))
